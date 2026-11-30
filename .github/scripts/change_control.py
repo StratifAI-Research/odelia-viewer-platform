@@ -60,6 +60,9 @@ IMPACT = (
     "Existing installations",
 )
 QA_APPROVES = ("Hazards", "Requirements", "AI output")
+# Dependabot can't fill in the template; its updates are reviewed as they are. Every other
+# account, including bots and AI coding agents, answers the questions.
+EXEMPT_AUTHORS = ("dependabot[bot]",)
 NOTE_ADDED = "Added to the changelog"
 NOTE_NOT_NEEDED = "Not needed"
 
@@ -118,6 +121,9 @@ class Version:
 
     def all_entries(self) -> list[Entry]:
         return [e for h in self.headings for e in self.entries.get(h, [])]
+
+    def items(self) -> list[tuple[str, Entry]]:
+        return [(h, e) for h in self.headings for e in self.entries.get(h, [])]
 
 
 def parse_changelog(text: str, name: str) -> tuple[list[Version], list[str]]:
@@ -342,6 +348,7 @@ class Report:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     answers: dict[str, tuple[str, str] | None] = field(default_factory=dict)
+    what_and_why: str = ""
     verification: str = ""
     release_note: str = ""
     route: str = ""
@@ -363,7 +370,8 @@ def check_description(body: str, template: str = "") -> Report:
     for name in ("What and why", "Impact assessment", "How it was verified", "Release note"):
         if name not in sections:
             r.errors.append(f'Description: keep the template\'s "## {name}" section')
-    if "What and why" in sections and not has_words(own_text(sections["What and why"], template)):
+    r.what_and_why = own_text(sections.get("What and why", ""), template)
+    if "What and why" in sections and not has_words(r.what_and_why):
         r.errors.append("What and why: say what changes and why")
 
     r.answers = impact_answers(sections.get("Impact assessment", ""))
@@ -393,31 +401,97 @@ def check_description(body: str, template: str = "") -> Report:
         r.release_note = NOTE_ADDED
     elif notes[0].startswith(NOTE_NOT_NEEDED):
         r.release_note = NOTE_NOT_NEEDED
+    else:
+        r.errors.append(
+            f'Release note: tick one of the template\'s two boxes, "{NOTE_ADDED}" or "{NOTE_NOT_NEEDED}"'
+        )
     r.route = approval_route(r.answers)
     return r
 
 
+def carry_over(
+    before: list[tuple[str, Entry]], after: list[tuple[str, Entry]], repo: str
+) -> tuple[list[tuple[str, Entry]], list[tuple[str, Entry]]]:
+    """Pair each (heading, line) BEFORE with one AFTER: the same text, or else a line naming
+    the same PR, so a line may be reworded; preferably under the same heading.
+    Returns the lines BEFORE that disappeared and the lines AFTER that are new."""
+    unused = list(after)
+    pending = []
+    for item in before:
+        same = next((a for a in unused if a[1].key == item[1].key), None)
+        if same:
+            unused.remove(same)
+        else:
+            pending.append(item)
+    dropped = []
+    for heading, entry in pending:
+        own = set(refs(entry.text, repo))
+        candidates = sorted(
+            (a for a in unused if own & set(refs(a[1].text, repo))), key=lambda a: a[0] != heading
+        )
+        if candidates:
+            unused.remove(candidates[0])
+        else:
+            dropped.append((heading, entry))
+    return dropped, unused
+
+
+def quote(entry: Entry) -> str:
+    return entry.key if len(entry.key) <= 70 else entry.key[:67] + "..."
+
+
 def check_changelog_change(
-    r: Report, head_log: str, base_log: str | None, head_version: str, base_version: str, name: str
+    r: Report,
+    head_log: str,
+    base_log: str | None,
+    head_version: str,
+    base_version: str,
+    name: str,
+    repo: str = "",
+    pr_number: str = "",
 ) -> None:
     versions, errors = parse_changelog(head_log, name)
     r.errors += errors + check_format(versions, name)
-    base_unreleased: set[str] = set()
+    if head_version != base_version:
+        r.errors += release_problems(versions, head_version, name)
+        target = next((v for v in versions if v.name == head_version), None)
+        where = f"[{head_version}]"
+    else:
+        target = versions[0] if versions and versions[0].name == UNRELEASED else None
+        where = f"[{UNRELEASED}]"
+
+    # Lines waiting under [Unreleased] must survive the pull request: still there, or for a
+    # release moved into the new version. Otherwise they would vanish from the release notes.
+    before: list[tuple[str, Entry]] = []
     if base_log is not None:
         base, base_errors = parse_changelog(base_log, name)
         if base and base[0].name == UNRELEASED and not base_errors:
-            base_unreleased = {e.key for e in base[0].all_entries()}
-    if head_version != base_version:
-        r.errors += release_problems(versions, head_version, name)
-        section = next((v for v in versions if v.name == head_version), None)
-    else:
-        section = versions[0] if versions and versions[0].name == UNRELEASED else None
-    new = {e.key for e in section.all_entries()} - base_unreleased if section else set()
-    if r.release_note == NOTE_ADDED and not new:
-        where = f"[{head_version}]" if head_version != base_version else f"[{UNRELEASED}]"
-        r.errors.append(
-            f'Release note: you ticked "{NOTE_ADDED}", but {name} has no new line under {where}'
-        )
+            before = base[0].items()
+    dropped, new = carry_over(before, target.items() if target else [], repo)
+    named = set(refs(r.what_and_why, repo))
+    what_and_why = " ".join(r.what_and_why.split()).lower()
+    for heading, entry in dropped:
+        own = set(refs(entry.text, repo))
+        if (own & named) or (not own and entry.key.lower() in what_and_why):
+            r.warnings.append(f'{name}: "{quote(entry)}" ({heading}) is removed, as "What and why" says')
+        else:
+            r.errors.append(
+                f'{name}: "{quote(entry)}" ({heading}) was under [{UNRELEASED}] and is missing from '
+                f"{where}. Keep it (rewording is fine); if it is removed on purpose, name its PR "
+                'number in "What and why" (or quote the line if it has none)'
+            )
+
+    if r.release_note == NOTE_ADDED:
+        mine = f"{repo}#{pr_number}"
+        if not new:
+            r.errors.append(
+                f'Release note: you ticked "{NOTE_ADDED}", but {name} has no new line under {where}'
+            )
+        elif pr_number and not any(mine in refs(e.text, repo) for _, e in new):
+            r.errors.append(
+                f"Release note: none of the new lines in {name} mention this pull request; "
+                f'end yours with "(#{pr_number})"'
+            )
     elif r.release_note == NOTE_NOT_NEEDED and new:
         r.warnings.append(
             f'Release note: you ticked "{NOTE_NOT_NEEDED}", but {name} has new lines; '
@@ -506,19 +580,21 @@ def load(name: str) -> list[Version]:
     return versions
 
 
+def description_report(body: str, author: str, template: str) -> Report:
+    if author in EXEMPT_AUTHORS:
+        return Report(route=f"{author}: description not checked; the reviewer's approval is the record")
+    return check_description(body, template)
+
+
 def cmd_check_pr(args: argparse.Namespace) -> int:
     version_file, changelog = repo_files()
-    author = os.environ.get("PR_AUTHOR", "")
     draft = os.environ.get("PR_DRAFT") == "true"
-    if author.endswith("[bot]"):
-        r = Report(route="the reviewer's approval is the record")
-        print(f"{author} opened this pull request: description not checked.")
-    else:
-        template = ROOT / ".github" / "pull_request_template.md"
-        r = check_description(
-            os.environ.get("PR_BODY", ""),
-            template.read_text(encoding="utf-8") if template.exists() else "",
-        )
+    template = ROOT / ".github" / "pull_request_template.md"
+    r = description_report(
+        os.environ.get("PR_BODY", ""),
+        os.environ.get("PR_AUTHOR", ""),
+        template.read_text(encoding="utf-8") if template.exists() else "",
+    )
     head_version = (ROOT / version_file).read_text().strip()
     base_version = (git("show", f"{args.base}:{version_file}") or "").strip()
     check_changelog_change(
@@ -528,6 +604,8 @@ def cmd_check_pr(args: argparse.Namespace) -> int:
         head_version,
         base_version or head_version,
         changelog,
+        repo_name(),
+        os.environ.get("PR_NUMBER", ""),
     )
     report_problems(r.errors, r.warnings, draft)
     write_summary(r, draft)
@@ -581,26 +659,53 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
-def first_release(commit: str) -> str:
+def first_release(commit: str) -> str | None:
+    """The oldest vX.Y.Z tag containing COMMIT, "" if none; None if COMMIT is not in this clone."""
+    if not commit or git("cat-file", "-e", f"{commit}^{{commit}}") is None:
+        return None
     tags = (git("tag", "--contains", commit, "--list", "v*") or "").split()
     versions = [t[1:] for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
     return min(versions, key=_number) if versions else ""
 
 
+def warn(message: str) -> None:
+    print(f"warning: {message}", file=sys.stderr)
+
+
+def warn_missing_tags() -> None:
+    """Releases are found through the local tags, which the release workflow creates on GitHub."""
+    remote = git("ls-remote", "--tags", "--refs", "origin", "v*")
+    if remote is None:
+        warn("could not list the tags on origin; the release column may be incomplete")
+        return
+    local = set((git("tag", "--list", "v*") or "").split())
+    names = {ln.split("\t", 1)[-1].removeprefix("refs/tags/") for ln in remote.splitlines() if ln}
+    missing = sorted(names - local)
+    if missing:
+        shown = ", ".join(missing[:5])
+        warn(f"{len(missing)} tags on origin are missing here (e.g. {shown}); run `git fetch origin --tags`")
+
+
 def cmd_changes(args: argparse.Namespace) -> int:
     fields = "number,title,url,author,mergedAt,mergeCommit,body,reviews"
     out = subprocess.run(
-        ["gh", "pr", "list", "--state", "merged", "--base", "main",
+        # --repo: in the viewer's clone gh would otherwise pick OHIF's upstream repository.
+        ["gh", "pr", "list", "--repo", repo_name(), "--state", "merged", "--base", "main",
          "--limit", str(args.limit), "--json", fields],
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout
+    warn_missing_tags()
     rows = []
+    not_here: list[str] = []
     for pr in sorted(json.loads(out), key=lambda p: p["mergedAt"]):
         if args.since and pr["mergedAt"][:10] < args.since:
             continue
         sections = body_sections(pr.get("body") or "")
         answers = impact_answers(sections.get("Impact assessment", ""))
         notes = [label for t, label, _ in boxes(sections.get("Release note", "")) if t]
+        release = first_release((pr.get("mergeCommit") or {}).get("oid", ""))
+        if release is None:
+            not_here.append(f"#{pr['number']}")
         row = {
             "repo": repo_name(),
             "pr": str(pr["number"]),
@@ -611,7 +716,7 @@ def cmd_changes(args: argparse.Namespace) -> int:
             "approved_by": "; ".join(sorted(
                 {rv["author"]["login"] for rv in pr.get("reviews") or [] if rv.get("state") == "APPROVED"}
             )),
-            "release": first_release((pr.get("mergeCommit") or {}).get("oid", "")),
+            "release": release or "",
         }
         for label in IMPACT:
             a = answers.get(label)
@@ -621,6 +726,11 @@ def cmd_changes(args: argparse.Namespace) -> int:
         row["release_note"] = "; ".join(notes)
         row["approval"] = approval_route(answers) if answers else ""
         rows.append(row)
+    if not_here:
+        warn(
+            f"the merge commits of {', '.join(not_here)} are not in this clone, so their release "
+            "is blank; run `git fetch origin` (a shallow clone needs `git fetch --unshallow origin`)"
+        )
     write_rows(rows, args.format)
     return 0
 

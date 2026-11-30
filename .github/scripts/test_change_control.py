@@ -209,6 +209,16 @@ class Description(unittest.TestCase):
         r = cc.check_description(FILLED.replace("- [ ] Not needed", "- [x] Not needed"))
         self.assertIn("Release note: tick exactly one box", r.errors)
 
+    def test_unknown_release_note_box(self) -> None:
+        body = FILLED.replace("- [x] Added to the changelog", "- [ ] Added to the changelog") + "- [x] Something else\n"
+        r = cc.check_description(body)
+        self.assertTrue(any("tick one of the template's two boxes" in e for e in r.errors), r.errors)
+
+    def test_only_dependabot_skips_the_description(self) -> None:
+        self.assertEqual(cc.description_report("", "dependabot[bot]", TEMPLATE).errors, [])
+        for author in ("github-actions[bot]", "claude[bot]", "Copilot", "someone"):
+            self.assertTrue(cc.description_report("", author, TEMPLATE).errors, author)
+
     def test_template_itself_is_incomplete(self) -> None:
         r = cc.check_description(TEMPLATE, TEMPLATE)
         for label in cc.IMPACT:
@@ -217,11 +227,62 @@ class Description(unittest.TestCase):
         self.assertFalse(any("missing" in e or "keep the template" in e for e in r.errors), r.errors)
 
 
+def upgrade_note(text: str, note: str) -> str:
+    """TEXT with NOTE as the first version's (i.e. [Unreleased]'s) upgrade note."""
+    return text.replace("### Upgrade notes\n\nN/A", f"### Upgrade notes\n\n{note}", 1)
+
+
 class ChangelogChange(unittest.TestCase):
-    def run_check(self, body: str, head: str, base: str, head_version: str = "1.1.0") -> cc.Report:
+    def run_check(
+        self, body: str, head: str, base: str, head_version: str = "1.1.0", pr_number: str = ""
+    ) -> cc.Report:
         r = cc.check_description(body)
-        cc.check_changelog_change(r, head, base, head_version, "1.1.0", "CHANGELOG.md")
+        cc.check_changelog_change(r, head, base, head_version, "1.1.0", "CHANGELOG.md", "Org/repo", pr_number)
         return r
+
+    def test_release_dropping_an_upgrade_note_fails(self) -> None:
+        # Review of odelia-viewer-platform#69: the bump cleared [Unreleased], added its own fix
+        # and lost the upgrade note; both checks passed and the notes showed only the fix.
+        base = upgrade_note(LOG, "- Rebuild the index after updating. (#70)")
+        head = changelog("", ("1.2.0", "2026-03-01", "- New fix. (#81)"), RELEASED, OLDER)
+        r = self.run_check(FILLED, head, base, "1.2.0", "81")
+        self.assertTrue(any("Rebuild the index after updating" in e and "[1.2.0]" in e for e in r.errors), r.errors)
+
+    def test_release_may_reword_a_line(self) -> None:
+        base = upgrade_note(LOG, "- Rebuild the index after updating. (#70)")
+        unreleased, released = changelog("", ("1.2.0", "2026-03-01", "- New fix. (#81)"), RELEASED, OLDER).split(
+            "## [1.2.0]"
+        )
+        head = unreleased + "## [1.2.0]" + upgrade_note(released, "- Rebuild the search index once after updating. (#70)")
+        r = self.run_check(FILLED, head, base, "1.2.0", "81")
+        self.assertEqual(r.errors, [])
+
+    def test_two_lines_from_one_pr_need_two_lines(self) -> None:
+        base = upgrade_note(changelog("- Fixed the search. (#70)", RELEASED, OLDER), "- Rebuild the index. (#70)")
+        head = changelog("", ("1.2.0", "2026-03-01", "- Fixed the search. (#70)\n- New fix. (#81)"), RELEASED, OLDER)
+        r = self.run_check(FILLED, head, base, "1.2.0", "81")
+        self.assertTrue(any("Rebuild the index" in e for e in r.errors), r.errors)
+
+    def test_pr_removing_another_line_fails(self) -> None:
+        base = changelog("- Earlier fix. (#80)", RELEASED, OLDER)
+        head = changelog("- New fix. (#81)", RELEASED, OLDER)
+        r = self.run_check(FILLED, head, base, pr_number="81")
+        self.assertTrue(any("Earlier fix" in e and "[Unreleased]" in e for e in r.errors), r.errors)
+
+    def test_removal_named_in_what_and_why_passes(self) -> None:
+        base = changelog("- Earlier fix. (#80)", RELEASED, OLDER)
+        head = changelog("- New fix. (#81)", RELEASED, OLDER)
+        body = FILLED.replace("(#81).", "(#81). Drops the line for #80, which was reverted.")
+        r = self.run_check(body, head, base, pr_number="81")
+        self.assertEqual(r.errors, [])
+        self.assertTrue(any("Earlier fix" in w for w in r.warnings), r.warnings)
+
+    def test_new_line_must_name_this_pr(self) -> None:
+        head = changelog("- Someone else's fix. (#12)", RELEASED, OLDER)
+        r = self.run_check(FILLED, head, LOG, pr_number="81")
+        self.assertTrue(any('end yours with "(#81)"' in e for e in r.errors), r.errors)
+        head = changelog("- New fix. (Org/repo#81)", RELEASED, OLDER)
+        self.assertEqual(self.run_check(FILLED, head, LOG, pr_number="81").errors, [])
 
     def test_line_added_under_unreleased(self) -> None:
         r = self.run_check(FILLED, changelog("- New fix. (#81)", RELEASED, OLDER), LOG)

@@ -20,12 +20,20 @@ replaces N/A under the right heading of `## [Unreleased]` in
 [`CHANGELOG.md`](../CHANGELOG.md) with a line ending in its PR number. Not every such
 pull request is a release: the line waits under `[Unreleased]` until the next one.
 
-The Change control check fails when a question is unanswered or has no reason, when
-"What and why" or "How it was verified" is empty, when not exactly one release-note box
-is ticked, when "Added to the changelog" is ticked but the changelog has no new line, or
-when the changelog breaks its format (all eight headings in every version, in order,
-each with entries or N/A; see the top of the file). It does not judge the answers. Its
-job summary shows them and the approval the change needs:
+The Change control check fails when:
+
+- a question is unanswered or has no reason, or "What and why" or "How it was verified"
+  is empty;
+- not exactly one of the two release-note boxes is ticked, or "Added to the changelog" is
+  ticked but no new changelog line names this pull request's number;
+- a line that was under `[Unreleased]` disappears. It must stay there or, in a release,
+  move into the new version; rewording it is fine. To remove one on purpose, for example
+  because the change was reverted, name its PR number in "What and why";
+- the changelog breaks its format: all eight headings in every version, in order, each
+  with entries or N/A (see the top of the file).
+
+It does not judge the answers. Its job summary shows them and the approval the change
+needs:
 
 | Answers | Approval before merge |
 | --- | --- |
@@ -33,14 +41,21 @@ job summary shows them and the approval the change needs:
 | Yes or Unsure on Verification evidence, Security and data or Existing installations | a code owner acting for QA |
 | Yes or Unsure on Hazards, Requirements or AI output | QA approves on the pull request |
 
-Dependabot pull requests skip the description check; the reviewer's approval is the
-record. To export the changelog or the merged pull requests with their answers as CSV
-or JSON, for example for the change control log:
+Only Dependabot's pull requests skip the description check; the reviewer's approval is
+the record. Every other account answers the questions, including other bots and AI
+coding agents. To export the changelog or the merged pull requests with their answers
+as CSV or JSON, for example for the change control log:
 
 ```bash
 python3 .github/scripts/change_control.py export            # changelog entries
+git fetch origin --tags                                      # releases come from the tags
 python3 .github/scripts/change_control.py changes --since 2026-11-01   # merged PRs, needs gh
 ```
+
+`changes` finds each pull request's release through the `v*` tags in your clone, which the
+release workflow creates on GitHub. It needs the full history and current tags, so fetch
+them first (in Actions, check out with `fetch-depth: 0`); it warns when they are
+missing.
 
 ## When a platform PR must be a release
 

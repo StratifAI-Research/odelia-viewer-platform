@@ -41,7 +41,7 @@ It bundles:
 ## Demo video
 
 <div align="center">
-  <video src="https://github.com/user-attachments/assets/775aa07b-803b-4a4d-9c49-e2dc7d230f95" controls></video>
+  <video src="https://github.com/user-attachments/assets/48d17547-4444-4de5-bb8c-00fb1668b864" controls></video>
 </div>
 
 ## Quick start

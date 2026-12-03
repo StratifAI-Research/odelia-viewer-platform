@@ -38,6 +38,42 @@ N/A
 
 ### Security
 
+N/A
+
+### Known limitations
+
+N/A
+
+### Upgrade notes
+
+N/A
+
+## [2.4.0] - 2026-12-03
+
+Ships [ODELIA Viewer 2.3.1](https://github.com/StratifAI-Research/odelia-viewer/releases/tag/v2.3.1).
+
+### Added
+
+N/A
+
+### Changed
+
+N/A
+
+### Deprecated
+
+N/A
+
+### Removed
+
+N/A
+
+### Fixed
+
+N/A
+
+### Security
+
 - Require PKCE S256 for new viewer realm imports, verify legacy MST artifacts, and add optional chat origin and DICOM routing controls. (#59)
 
 ### Known limitations

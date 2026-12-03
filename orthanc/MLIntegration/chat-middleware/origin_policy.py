@@ -1,34 +1,16 @@
 """Optional browser WebSocket origin policy; does not authenticate clients."""
 
 import os
-from urllib.parse import urlsplit
 
+from shared.http_urls import parse_http_url
 from starlette.websockets import WebSocket
 
 
 def _origin(value: str) -> tuple[str, str, int] | None:
-    try:
-        parsed = urlsplit(value)
-        if (
-            any(c.isspace() for c in value)
-            or "\\" in value
-            or (parsed.port is not None and not 1 <= parsed.port <= 65535)
-            or parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.path not in {"", "/"}
-            or parsed.query
-            or parsed.fragment
-        ):
-            return None
-        return (
-            parsed.scheme,
-            parsed.hostname.lower(),
-            parsed.port or (443 if parsed.scheme == "https" else 80),
-        )
-    except ValueError:
+    parsed = parse_http_url(value)
+    if parsed is None or not parsed.hostname or parsed.path not in {"", "/"} or parsed.query:
         return None
+    return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
 def websocket_origin_allowed(websocket: WebSocket) -> bool:

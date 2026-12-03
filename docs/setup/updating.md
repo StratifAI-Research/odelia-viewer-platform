@@ -75,14 +75,24 @@ SHA-256 against release/build metadata and strictly loads the checkpoint offline
 Pimed is an opt-in preview with initialization weights. See [model deployment and
 verification](../usage/loading_model_weights.md).
 
-These services and chat use the shared WADO client to retrieve DICOM series.
-The model-side host allowlist requires a trained image containing the updated
-client. The model image digests in this checkout predate this change. To adopt
-it inside the trained containers, build from this revision with the same approved
-model releases, validate the images, and select their new digests using the
-[trained image workflow](../usage/loading_model_weights.md). Rebuilding the
-platform router or chat alone updates only those services. Pimed receives the
-client when its local preview image is rebuilt.
+The trained classifiers, Pimed and chat retrieve DICOM series with the shared WADO
+client. The five pinned trained images predate the client’s host allowlist. To enable
+the policy on these images now, set `ROUTER_HOST_ALLOWLIST` and include
+`docker-compose.model-allowlist.yml` in your existing Compose command. For example,
+to run this checkout with locally built platform services and the current trained pins:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+  -f docker-compose.model-allowlist.yml up -d --build
+```
+
+Include any site-specific overrides and profiles you normally use. The overlay mounts
+only the two reviewed WADO policy files read-only in the five trained containers.
+An environment variable alone cannot update their installed client. Chat and the
+optional local Pimed preview receive the policy when rebuilt. For an image-only
+rollout, use the [trained image workflow](../usage/loading_model_weights.md) with
+the same approved model releases, validate and select the new digests, then remove
+the overlay when all five images contain the new client.
 
 The separate legacy `MST-classification/` implementation verifies four files from
 the pinned `ODELIA-AI/MST` revision before importing model code or loading weights.

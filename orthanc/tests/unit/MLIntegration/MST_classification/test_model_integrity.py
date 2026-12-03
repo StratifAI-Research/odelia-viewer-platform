@@ -58,8 +58,9 @@ def test_loader_checks_before_import_and_uses_pinned_revision(tmp_path, monkeypa
         (tmp_path / name).unlink()
     def fetch(**kw):
         name = kw["filename"]
-        (tmp_path / name).write_bytes((name + "\n").encode())
-        return str(tmp_path / name)
+        target = Path(kw["local_dir"]) / name
+        target.write_bytes((name + "\n").encode())
+        return str(target)
     download = MagicMock(side_effect=fetch)
     monkeypatch.setattr(model_loader, "hf_hub_download", download)
     assert model_loader.download_model_files() == verify_files(tmp_path, integrity)
@@ -78,9 +79,38 @@ def test_cached_bundle_is_verified_without_network(tmp_path, monkeypatch):
     monkeypatch.setattr(model_loader, "hf_hub_download", download)
     assert len(model_loader.download_model_files()) == 4
     download.assert_not_called()
-    (tmp_path / "models.py").write_text("corrupt")
-    with pytest.raises(ValueError, match="integrity"):
-        model_loader.download_model_files()
+
+
+@pytest.mark.parametrize("outcome", ["verified", "wrong digest", "offline"])
+def test_repair_stages_only_corrupt_files(tmp_path, monkeypatch, outcome):
+    import model_loader
+
+    _, integrity = bundle(tmp_path)
+    monkeypatch.setattr(model_loader, "MODEL_PATH", str(tmp_path))
+    monkeypatch.setattr(model_loader, "read_integrity", lambda _: integrity)
+    monkeypatch.setattr(model_loader, "HF_TOKEN", None)
+    target = tmp_path / "models.py"
+    target.write_bytes(b"stale")
+
+    def fetch(*, repo_id, revision, filename, local_dir, token, force_download):
+        assert repo_id == integrity["repo_id"] and revision == integrity["revision"]
+        assert filename == target.name and force_download
+        assert Path(local_dir) != tmp_path
+        if outcome == "offline":
+            raise OSError("offline")
+        (Path(local_dir) / filename).write_bytes(b"models.py\n" if outcome == "verified" else b"bad")
+
+    download = MagicMock(side_effect=fetch)
+    monkeypatch.setattr(model_loader, "hf_hub_download", download)
+    if outcome == "verified":
+        assert model_loader.download_model_files()[target.name] == str(target)
+        assert target.read_bytes() == b"models.py\n"
+    else:
+        with pytest.raises((OSError, ValueError)):
+            model_loader.download_model_files()
+        assert target.read_bytes() == b"stale"
+    download.assert_called_once()
+
 
 @pytest.mark.parametrize("corrupt", [False, True])
 def test_cached_bundle_clears_download_proxies(tmp_path, monkeypatch, corrupt):
@@ -89,12 +119,14 @@ def test_cached_bundle_clears_download_proxies(tmp_path, monkeypatch, corrupt):
     _, integrity = bundle(tmp_path)
     monkeypatch.setattr(model_loader, "MODEL_PATH", str(tmp_path))
     monkeypatch.setattr(model_loader, "read_integrity", lambda _: integrity)
+    monkeypatch.setattr(model_loader, "HF_TOKEN", None)
     names = ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy")
     for name in names:
         monkeypatch.setenv(name, "http://download-proxy.example:8080")
     if corrupt:
         (tmp_path / "models.py").write_text("corrupt")
-        with pytest.raises(ValueError, match="integrity"):
+        monkeypatch.setattr(model_loader, "hf_hub_download", MagicMock(side_effect=OSError("offline")))
+        with pytest.raises(OSError, match="offline"):
             model_loader.download_model_files()
     else:
         model_loader.download_model_files()

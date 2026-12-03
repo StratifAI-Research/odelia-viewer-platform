@@ -7,22 +7,11 @@ import time
 from datetime import datetime
 
 import requests
+from host_allowlist import host_is_allowed
 from wado_utils import retrieve_series_metadata_sorted
 
 from ups.storage import ups_storage
 from ups.workitem import UPSWorkitem
-
-# Optional outbound-host allowlist (ROUTER_HOST_ALLOWLIST env var). Empty /
-# unset preserves current research behaviour. See docs/security/production-hardening.md.
-try:
-    from host_allowlist import host_is_allowed
-except ImportError:
-    if os.getenv("ROUTER_HOST_ALLOWLIST", "").strip():
-        raise
-
-    def host_is_allowed(_url: str) -> bool:
-        return True
-
 
 # Get MODEL_BACKEND_URL from environment (configured per router instance in docker-compose)
 MODEL_BACKEND_URL = os.environ.get("MODEL_BACKEND_URL", "http://breast-cancer-classification:5555")

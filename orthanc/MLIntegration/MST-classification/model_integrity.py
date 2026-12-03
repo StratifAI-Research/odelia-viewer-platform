@@ -26,15 +26,18 @@ def read_integrity(path: Path) -> dict[str, Any]:
     return integrity
 
 
+def verify_file(path: Path, expected: str) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise ValueError(f"MST integrity check failed: {path.name}")
+    return str(path.absolute())
+
+
 def verify_files(directory: Path, integrity: dict[str, Any]) -> dict[str, str]:
-    files = {}
-    for filename, expected in integrity["sha256"].items():
-        path = directory / filename
-        digest = hashlib.sha256()
-        with path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        if digest.hexdigest() != expected:
-            raise ValueError(f"MST integrity check failed: {filename}")
-        files[filename] = str(path.absolute())
-    return files
+    return {
+        name: verify_file(directory / name, expected)
+        for name, expected in integrity["sha256"].items()
+    }

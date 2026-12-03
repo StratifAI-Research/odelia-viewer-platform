@@ -5,13 +5,13 @@ Single Responsibility: Retrieve DICOM instances via DICOMweb WADO-RS protocol
 
 import logging
 import os
-from urllib.parse import urlsplit
 
 import requests
 from dicomweb_client.api import DICOMwebClient
 from pydicom.dataset import Dataset
 
 from .exceptions import DicomRetrievalError
+from .http_urls import parse_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -51,20 +51,11 @@ def retrieve_via_wado_rs(wado_rs_retrieval: list[dict[str, str]]) -> list[Datase
             # Create DICOMweb client
             raw_allowlist = os.getenv("ROUTER_HOST_ALLOWLIST", "").strip()
             if raw_allowlist:
-                parsed = urlsplit(base_url)
+                parsed = parse_http_url(base_url)
                 allowed = {
                     host.strip().lower() for host in raw_allowlist.split(",") if host.strip()
                 }
-                if (
-                    parsed.scheme not in {"http", "https"}
-                    or parsed.hostname not in allowed
-                    or parsed.username is not None
-                    or parsed.password is not None
-                    or parsed.fragment
-                    or any(c.isspace() for c in base_url)
-                    or "\\" in base_url
-                    or (parsed.port is not None and not 1 <= parsed.port <= 65535)
-                ):
+                if parsed is None or parsed.hostname not in allowed:
                     raise ValueError("WADO URL not allowed by ROUTER_HOST_ALLOWLIST")
                 session = requests.Session()
                 session.max_redirects = 0

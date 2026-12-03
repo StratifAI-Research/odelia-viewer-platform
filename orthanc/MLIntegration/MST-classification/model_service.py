@@ -15,7 +15,6 @@ from dicom_converter import (
     convert_series_to_nifti,
 )
 from exceptions import InferenceError, ModelNotLoadedError
-from model_loader import download_model_files
 from model_loader import load_model as load_mst_model
 from preprocessing import generate_attention_overlays, prepare_for_inference
 from response_builder import build_bilateral_response
@@ -51,25 +50,9 @@ class MSTModelService:
             logger.info("MST Classification Service - Initializing")
             logger.info("=" * 60)
 
-            # Download model files if not already present
-            logger.info(f"Checking model files in {self.mst_config.model_path}")
-            required_files = [
-                "models.py",
-                "predict_attention.py",
-                "state_dict.pt",
-                "model_config.json",
-            ]
-            files_exist = all((self.mst_config.model_path / f).exists() for f in required_files)
-
-            if not files_exist:
-                logger.info("Model files not found, downloading from HuggingFace...")
-                download_model_files()
-            else:
-                logger.info("Model files already present, skipping download")
-
             # Load model
             logger.info(f"Loading model on device: {self.mst_config.device}")
-            self.model, self.predict_fn, self.model_info = load_mst_model()
+            self.model, self.predict_fn, self.model_info = load_mst_model(prepare_files=True)
 
             # Move model to device
             if self.model is not None:

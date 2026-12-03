@@ -50,3 +50,16 @@ def test_duplicate_origin_and_forged_forwarding_rejected(monkeypatch):
     ]:
         socket = WebSocket({"type": "websocket", "headers": [(b"host", b"testserver"), *headers]}, receive=None, send=None)
         assert not websocket_origin_allowed(socket)
+
+
+@pytest.mark.parametrize("host,allowed", [("localhost:8081", True), ("localhost", False)])
+def test_same_origin_includes_viewer_port(monkeypatch, host, allowed):
+    from origin_policy import websocket_origin_allowed
+
+    monkeypatch.setenv("CHAT_WEBSOCKET_ORIGIN_CHECK", "1")
+    monkeypatch.delenv("CHAT_ALLOWED_ORIGINS", raising=False)
+    socket = WebSocket(
+        {"type": "websocket", "headers": [(b"host", host.encode()), (b"origin", b"http://localhost:8081")]},
+        receive=None, send=None,
+    )
+    assert websocket_origin_allowed(socket) is allowed

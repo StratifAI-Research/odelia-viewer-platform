@@ -7,15 +7,15 @@ import logging
 import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from huggingface_hub import hf_hub_download, login
-from model_integrity import read_integrity, verify_files
+from model_integrity import read_integrity, verify_file, verify_files
 
 logger = logging.getLogger(__name__)
 
 # Configuration
-MODEL_REPO = "ODELIA-AI/MST"
 MODEL_PATH = os.getenv("MODEL_PATH", "./mst_model")
 HF_TOKEN = os.getenv("HF_TOKEN", None)
 HTTP_PROXY = os.getenv("HTTP_PROXY", None)
@@ -28,7 +28,7 @@ def get_proxy_config() -> dict[str, str] | None:
     if HTTP_PROXY:
         proxies["http"] = HTTP_PROXY
         proxies["https"] = HTTPS_PROXY if HTTPS_PROXY else HTTP_PROXY
-        logger.info(f"Using proxy for HuggingFace downloads: {HTTP_PROXY}")
+        logger.info("Using configured proxy for HuggingFace downloads")
     return proxies if proxies else None
 
 
@@ -40,86 +40,57 @@ def _clear_proxy_settings() -> None:
 
 
 def download_model_files() -> dict[str, str]:
-    """
-    Download required model files from HuggingFace
-
-    Returns:
-        dict: Paths to downloaded files
-    """
-
-    integrity = read_integrity(Path(__file__).with_name("model-integrity.json"))
-    if all((Path(MODEL_PATH) / name).is_file() for name in integrity["sha256"]):
-        try:
-            return verify_files(Path(MODEL_PATH), integrity)
-        finally:
-            _clear_proxy_settings()
-
-    logger.info(f"Downloading MST model files from {MODEL_REPO}")
-
-    # Get proxy config for HuggingFace only
-    proxies = get_proxy_config()
-
-    # Configure httpx client with proxy if needed
-    if proxies:
-        import huggingface_hub
-
-        # Set proxy only for HuggingFace operations
-        huggingface_hub.constants.HF_HUB_OFFLINE = False
-        os.environ["HF_HUB_DOWNLOAD_TIMEOUT"] = "120"
-
-    # Authenticate with HuggingFace if token provided
-    if HF_TOKEN:
-        logger.info("Authenticating with HuggingFace token")
-        login(token=HF_TOKEN)
-    else:
-        logger.info(
-            "No HF_TOKEN provided - proceeding unauthenticated (fine for public repos like ODELIA-AI/MST)"
-        )
-
-    # Create model directory
-    Path(MODEL_PATH).mkdir(parents=True, exist_ok=True)
-
-    # Download required files
-    files_to_download = [
-        "models.py",
-        "predict_attention.py",
-        "model_config.json",
-        "state_dict.pt",  # The actual model weights
-    ]
-
-    downloaded_files = {}
-
-    # Temporarily set proxy env vars only for HuggingFace downloads
+    """Verify local artifacts and restore missing or corrupt files from the pinned revision."""
     try:
-        if proxies:
-            os.environ["HTTP_PROXY"] = proxies.get("http", "")
-            os.environ["HTTPS_PROXY"] = proxies.get("https", "")
-            os.environ["http_proxy"] = proxies.get("http", "")
-            os.environ["https_proxy"] = proxies.get("https", "")
-
-        for filename in files_to_download:
+        integrity = read_integrity(Path(__file__).with_name("model-integrity.json"))
+        directory = Path(MODEL_PATH)
+        directory.mkdir(parents=True, exist_ok=True)
+        files = {}
+        needed = {}
+        for name, expected in integrity["sha256"].items():
             try:
-                logger.info(f"Downloading {filename}...")
-                file_path = hf_hub_download(
-                    repo_id=MODEL_REPO,
-                    filename=filename,
-                    local_dir=MODEL_PATH,
-                    token=HF_TOKEN,
+                files[name] = verify_file(directory / name, expected)
+            except (FileNotFoundError, ValueError):
+                needed[name] = expected
+        if not needed:
+            return files
+
+        proxies = get_proxy_config()
+        if proxies:
+            import huggingface_hub
+
+            huggingface_hub.constants.HF_HUB_OFFLINE = False
+            os.environ["HF_HUB_DOWNLOAD_TIMEOUT"] = "120"
+            for scheme, proxy in proxies.items():
+                os.environ[f"{scheme}_proxy"] = proxy
+                os.environ[f"{scheme.upper()}_PROXY"] = proxy
+        if HF_TOKEN:
+            login(token=HF_TOKEN)
+
+        # Stage on the same filesystem. A failed fetch or check leaves existing files intact.
+        with TemporaryDirectory(dir=directory) as temp:
+            staged = Path(temp)
+            for name, expected in needed.items():
+                logger.info("Fetching pinned MST artifact %s", name)
+                hf_hub_download(
+                    repo_id=integrity["repo_id"],
                     revision=integrity["revision"],
+                    filename=name,
+                    local_dir=temp,
+                    token=HF_TOKEN,
+                    force_download=(directory / name).exists(),
                 )
-                downloaded_files[filename] = file_path
-                logger.info(f"✓ Downloaded {filename} to {file_path}")
-            except Exception as e:
-                logger.error(f"✗ Failed to download {filename}: {e}")
-                raise
+                verify_file(staged / name, expected)
+            for name in needed:
+                target = directory / name
+                (staged / name).replace(target)
+                files[name] = str(target.absolute())
+        return files
     finally:
         _clear_proxy_settings()
 
-    logger.info("All model files downloaded successfully")
-    return verify_files(Path(MODEL_PATH), integrity)
 
-
-def load_model() -> tuple[Any, Any, dict[str, str]]:
+def load_model(*, prepare_files: bool = False) -> tuple[Any, Any, dict[str, str]]:
     """
     Load the MST model
 
@@ -128,7 +99,9 @@ def load_model() -> tuple[Any, Any, dict[str, str]]:
     """
     try:
         integrity = read_integrity(Path(__file__).with_name("model-integrity.json"))
-        files = verify_files(Path(MODEL_PATH), integrity)
+        files = (
+            download_model_files() if prepare_files else verify_files(Path(MODEL_PATH), integrity)
+        )
 
         # Add model path to Python path to import downloaded modules
         sys.path.insert(0, MODEL_PATH)
@@ -164,6 +137,5 @@ def load_model() -> tuple[Any, Any, dict[str, str]]:
 if __name__ == "__main__":
     # Test model download
     logging.basicConfig(level=logging.INFO)
-    download_model_files()
-    model, predict_fn, info = load_model()
+    model, predict_fn, info = load_model(prepare_files=True)
     print(f"Model loaded: {info}")

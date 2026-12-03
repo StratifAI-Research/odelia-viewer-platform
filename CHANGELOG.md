@@ -38,7 +38,7 @@ N/A
 
 ### Security
 
-N/A
+- Require PKCE S256 for new viewer realm imports, verify legacy MST artifacts, and add optional chat origin and DICOM routing controls. (#59)
 
 ### Known limitations
 
@@ -46,7 +46,7 @@ N/A
 
 ### Upgrade notes
 
-N/A
+- Remove the trailing colon from existing `BIND_HOST` values and apply S256 to existing viewer clients. To enable the DICOM host allowlist on current trained images, include the model allowlist Compose overlay. See the update guide. (#59)
 
 ## [2.3.1] - 2026-11-12
 

@@ -9,12 +9,13 @@
     <a href="https://odelia.ai/">ODELIA Project</a> ·
     <a href="https://www.stratifai.com/">StratifAI</a> ·
     <a href="https://github.com/StratifAI-Research/odelia-viewer">ODELIA Viewer</a> ·
+    <a href="#demo-video">Demo video</a> ·
     <a href="#documentation">Documentation</a>
   </p>
 
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"/></a>
-    <a href="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/docker-build-push.yml"><img src="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/docker-build-push.yml/badge.svg" alt="Docker Build & Push"/></a>
+    <a href="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/build-and-release.yml"><img src="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/build-and-release.yml/badge.svg" alt="Build and release"/></a>
     <a href="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/python-tests.yml"><img src="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/python-tests.yml/badge.svg" alt="Python tests"/></a>
     <a href="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/python-lint.yml"><img src="https://github.com/StratifAI-Research/odelia-viewer-platform/actions/workflows/python-lint.yml/badge.svg" alt="Python lint"/></a>
     <img src="https://img.shields.io/badge/use-research%20only-orange" alt="Research use only"/>
@@ -37,6 +38,12 @@ It bundles:
 
 
 
+## Demo video
+
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/775aa07b-803b-4a4d-9c49-e2dc7d230f95" controls></video>
+</div>
+
 ## Quick start
 
 **Prerequisites:** [Git](https://git-scm.com/) and [Docker](https://docs.docker.com/get-docker/)
@@ -44,25 +51,35 @@ It bundles:
 ```bash
 git clone https://github.com/StratifAI-Research/odelia-viewer-platform.git
 cd odelia-viewer-platform
+docker compose pull
 docker compose up -d
 ```
 
-**The first start builds several images and may take a while.** \
+The default viewer exposes **MST, agaldran, SwinUNETR and ABMIL swarm May 2026**,
+and **MeisenMeister swarm August 2026**. Every image the stack runs is listed once,
+under `x-images` at the top of `docker-compose.yml`. No `.env` or Hugging Face token
+is needed for this default deployment; model weights are already in the images.
+
+To run other images, for example a test build or another trained model release, see
+`docker-compose.override.example.yml` and
+[trained model deployment](docs/usage/loading_model_weights.md#default-viewer-deployment).
+
+**MST output change:** the trained swarm service returns classification results
+and DICOM SRs, without the previous MST attention-map overlays. New MST analyses
+do not generate heatmap Secondary Captures; existing results remain in Orthanc.
+
+**The initial image download may take a while.** \
 Check progress with `docker compose ps` and `docker compose logs -f`.
 
 Then open **<http://localhost:8081>** and sign in with the default credentials **`viewer` / `viewer`**.
 
 To use the **chat** feature:
 [`docs/setup/setup_chat.md`](docs/setup/setup_chat.md).
+
 ### Updating
 
-Follow [Updating an existing deployment](docs/setup/updating.md), including the security
-rollout steps. Preserve your selected services/profiles and image/model pins; rebuild only
-affected services. Existing Keycloak realms need an explicit client S256 update: importing
-the changed JSON on startup does not update an existing realm. New environment overrides
-do not rotate initialized passwords. Keep debug available for the viewer's chat controls.
-The guide covers backups, compatibility checks, optional controls and rollback.
-
+See the [update guide](docs/setup/updating.md) for image pins, existing Keycloak realms,
+and optional deployment controls. See the [changelog](CHANGELOG.md) for changes in each release.
 
 
 
@@ -96,7 +113,7 @@ Before exposing any part of this stack beyond a trusted machine, read
 | [`docs/architecture.md`](docs/architecture.md) | Services, repo layout, and how a study flows through the stack |
 | [`docs/setup/`](docs/setup/) | Configuration & `HF_TOKEN`, the Chat AI backend, and updating an existing deployment |
 | [`docs/usage/`](docs/usage/) | Upload, run AI, chat, manage users, add custom models — the how-to guides |
-| [`docs/models/`](docs/models/) | Bundled-model cards (MST, MedGemma, chat) — inputs, classes, and limits |
+| [`docs/models/`](docs/models/) | Trained-model overview and MST/chat model cards — inputs, classes, and limits |
 | [`docs/security/`](docs/security/) | Production hardening (credentials, auth, HTTPS, CORS, SSRF) and binding ports to localhost |
 | [`docs/licensing.md`](docs/licensing.md) | Per-component licenses and why the assembled stack is research-only |
 | [`docs/support.md`](docs/support.md) | Collecting logs for a support request |

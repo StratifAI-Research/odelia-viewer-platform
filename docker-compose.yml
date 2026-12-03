@@ -1,14 +1,31 @@
+# Every image this checkout runs, in one place. A release PR updates them
+# together: the platform's own images use the version in VERSION (CI checks
+# this), the viewer and the trained models are pinned by digest. To run other
+# images locally, see docker-compose.override.example.yml; to build the
+# platform images from this checkout, see docker-compose.dev.yml.
+x-images:
+  orthanc-viewer: &orthanc-viewer-image stratifai/odelia-orthanc-viewer:2.3.1
+  orthanc-router: &orthanc-router-image stratifai/odelia-orthanc-router:2.3.1
+  chat: &chat-image stratifai/odelia-chat:2.3.1
+  viewer: &viewer-image stratifai/odelia-viewer:2.3.1@sha256:1812d406bfcef57d44924d020ba0b9f0a9532d3d2d8d920900d861b530379eac
+  mst: &mst-image stratifai/odelia-classification-mst@sha256:4e0ffc4c72db7cbe87ec64aa90c131bbd8df224fbfb76ea41c4e5a39d35592ab
+  agaldran: &agaldran-image stratifai/odelia-classification-agaldran@sha256:aa7bf977110dc0ad6c006b3dc416449ea1ff172e7c8c697420bee947b7a198fa
+  bcn-aim: &bcn-aim-image stratifai/odelia-classification-bcnaim@sha256:72607655e1bfa934be58cca85a867440f5c60498a48c5194e656c65f0aa72e9e
+  divide-and-conquer: &divide-and-conquer-image stratifai/odelia-classification-divideandconquer@sha256:e3f05d99df32708c5c43b3d22487c734986a833c5a3a2d706910ad7097cd62dc
+  lme-abmil: &lme-abmil-image stratifai/odelia-classification-lmeabmil@sha256:5962c7a81c5a88ef14ee3da40786dce126c4ffa8885684b471ac6a166c34ab64
+
 services:
   # OHIF Viewer service (main viewer)
-  # BIND_HOST accepts a plain IP (e.g. 127.0.0.1 or ::1) in .env or the shell.
-  # Unset/empty preserves the container runtime's default published-port binding.
+  # BIND_HOST accepts a plain IP. An empty value uses the runtime default.
   # See docs/security/restrict-to-localhost.md.
   viewer:
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-viewer:${VIEWER_TAG:-2.2.0}
+    image: *viewer-image
     container_name: odelia-viewer
     volumes:
       - ./config/nginx.conf:/etc/nginx/nginx.conf
       - ./config/app-config.js:/usr/share/nginx/html/app-config.js
+      # The viewer's update notice compares this with the newest platform release.
+      - ./VERSION:/usr/share/nginx/html/platform-version.txt:ro
  #     - ./logs/nginx:/var/log/nginx
     ports:
       - target: 8081
@@ -26,10 +43,7 @@ services:
 
   # Orthanc Viewer service (for OHIF to connect to)
   orthanc-viewer:
-    build:
-      context: ./orthanc/viewer
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-viewer:${TAG:-0.1.0}
+    image: *orthanc-viewer-image
     hostname: orthanc-viewer
     container_name: odelia-orthanc-viewer
     volumes:
@@ -63,19 +77,16 @@ services:
       - ORTHANC_FEEDBACK_DB_DIR=/var/lib/odelia-feedback
       - ORTHANC_FEEDBACK_ENABLE_WAL=1
 
-  # Orthanc Router service for MST AI model
+  # Trained MST swarm May 2026; keep the existing router address for saved clients.
   orthanc-router-mst:
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
+    image: *orthanc-router-image
     hostname: orthanc-router-mst
     container_name: odelia-orthanc-router-mst
     volumes:
       - ./config/orthanc-router.json:/etc/orthanc/orthanc.json:ro
       - ./volumes/orthanc-router-mst-db/:/var/lib/orthanc/db/
       - ./orthanc/router/server.py:/python/server.py
-      - ./orthanc/MLIntegration/MST-classification/manifest.json:/etc/orthanc/manifest.json:ro
+      - ./orthanc/MLIntegration/odelia-classification/manifest.json:/etc/orthanc/manifest.json:ro
     restart: unless-stopped
     networks:
       - odelia-network
@@ -93,105 +104,44 @@ services:
       - VERBOSE_STARTUP=true
       - ORTHANC__PYTHON_SCRIPT=/python/server.py
       - ORTHANC__PYTHON_VERBOSE=true
-      - MODEL_BACKEND_URL=http://mst-classifier:5556
+      - MODEL_BACKEND_URL=http://odelia-classification-mst:5556
+      - AI_NAME=MST swarm May 2026
     depends_on:
-      - mst-classifier
+      odelia-classification-mst:
+        condition: service_healthy
 
-  # MST Classification Model
-  mst-classifier:
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: MST-classification/Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-model-mst:${TAG:-0.1.0}
-    container_name: odelia-model-mst
+  # Prebuilt trained image: no HF credentials or fallback weights at runtime.
+  odelia-classification-mst:
+    image: *mst-image
+    container_name: odelia-classification-mst
+    restart: unless-stopped
     environment:
       ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       ORTHANC_URL: "http://orthanc-router-mst:8042"
-      IMAGE_FOLDER: "/app/mst-service/images"
-      MODEL_PATH: "/app/mst-service/mst_model"
+      IMAGE_FOLDER: "/app/odelia-service/images"
+      MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
+      ALLOW_INIT_WEIGHTS: "0"
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
     networks:
       - odelia-network
     ports:
       - target: 5556
         published: "5556"
         host_ip: "${BIND_HOST:-}"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
 
-  # Orthanc Router service for MedGemma AI model
-  orthanc-router-medgemma:
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
-    hostname: orthanc-router-medgemma
-    container_name: odelia-orthanc-router-medgemma
-    volumes:
-      - ./config/orthanc-router.json:/etc/orthanc/orthanc.json:ro
-      - ./volumes/orthanc-router-medgemma-db/:/var/lib/orthanc/db/
-      - ./orthanc/router/server.py:/python/server.py
-    restart: unless-stopped
-    networks:
-      - odelia-network
-    ports:
-      - target: 4242 # DICOM port (avoid conflict)
-        published: "4244"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP port (avoid conflict)
-        published: "8044"
-        host_ip: "${BIND_HOST:-}"
-    environment:
-      - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
-      - ORTHANC__NAME=orthanc-router-medgemma
-      - VERBOSE_ENABLED=true
-      - VERBOSE_STARTUP=true
-      - ORTHANC__PYTHON_SCRIPT=/python/server.py
-      - ORTHANC__PYTHON_VERBOSE=true
-      - MODEL_BACKEND_URL=http://medgemma-mri:5557
-      - AI_NAME=MedGemma Vision-Language Model
-    depends_on:
-      - medgemma-mri
-
-  # MedGemma MRI Classification Model
-  medgemma-mri:
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: medgemma-mri/Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-model-medgemma:${TAG:-0.1.0}
-    container_name: odelia-model-medgemma
-    environment:
-      ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
-      ORTHANC_URL: "http://orthanc-router-medgemma:8042"
-      IMAGE_FOLDER: "/app/medgemma-service/images"
-      HF_TOKEN: "${HF_TOKEN:-}"
-      NUM_SLICES: "100"
-      MAX_NEW_TOKENS: "500"
-      TORCH_DTYPE: "bfloat16"
-    networks:
-      - odelia-network
-    ports:
-      - target: 5557
-        published: "5557"
-        host_ip: "${BIND_HOST:-}"
-#    deploy:
-#      resources:
-#        reservations:
-#          devices:
-#            - driver: nvidia
-#              count: 1
-#              capabilities: [gpu]
-
-  # ODELIA classification roster (ODV-218): one router+service pair per model,
-  # instantiated from docker-compose.model-template.yml. All pairs are behind
-  # profile odelia-models (nothing default-on): docker compose --profile odelia-models up
-  # Note: none of these routers is registered in config/app-config.js aiEndpoints
-  # yet (viewer registration is ODV-220), so the profile boots containers the
-  # viewer UI cannot target. After editing aiEndpoints, clear the browser's
-  # localStorage or the viewer keeps the cached endpoint list.
+  # Trained swarm roster: default-on router/service pairs registered in
+  # config/app-config.js. Their images are pinned by digest in x-images above.
+  # MST reuses odelia-classification-mst above; Pimed remains an opt-in untrained preview.
   orthanc-router-odelia-agaldran:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
+    image: *orthanc-router-image
     hostname: orthanc-router-odelia-agaldran
     container_name: odelia-orthanc-router-odelia-agaldran
     volumes:
@@ -217,24 +167,23 @@ services:
       - ORTHANC__PYTHON_SCRIPT=/python/server.py
       - ORTHANC__PYTHON_VERBOSE=true
       - MODEL_BACKEND_URL=http://odelia-classification-agaldran:5556
-      - AI_NAME=ODELIA agaldran init weights preview
+      - AI_NAME=agaldran swarm May 2026
     depends_on:
       odelia-classification-agaldran:
         condition: service_healthy
 
   odelia-classification-agaldran:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: odelia-classification/Dockerfile
-      args:
-        MODEL: agaldran
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-classification-agaldran:${TAG:-0.1.0}
+    image: *agaldran-image
     container_name: odelia-classification-agaldran
+    restart: unless-stopped
     environment:
       ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       ORTHANC_URL: "http://orthanc-router-odelia-agaldran:8042"
       MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
+      ALLOW_INIT_WEIGHTS: "0"
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
     networks:
       - odelia-network
     ports:
@@ -249,11 +198,7 @@ services:
       start_period: 90s
 
   orthanc-router-odelia-bcn-aim:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
+    image: *orthanc-router-image
     hostname: orthanc-router-odelia-bcn-aim
     container_name: odelia-orthanc-router-odelia-bcn-aim
     volumes:
@@ -279,24 +224,23 @@ services:
       - ORTHANC__PYTHON_SCRIPT=/python/server.py
       - ORTHANC__PYTHON_VERBOSE=true
       - MODEL_BACKEND_URL=http://odelia-classification-bcn-aim:5556
-      - AI_NAME=ODELIA BCN_AIM init weights preview
+      - AI_NAME=SwinUNETR swarm May 2026
     depends_on:
       odelia-classification-bcn-aim:
         condition: service_healthy
 
   odelia-classification-bcn-aim:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: odelia-classification/Dockerfile
-      args:
-        MODEL: BCN_AIM
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-classification-bcn-aim:${TAG:-0.1.0}
+    image: *bcn-aim-image
     container_name: odelia-classification-bcn-aim
+    restart: unless-stopped
     environment:
       ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       ORTHANC_URL: "http://orthanc-router-odelia-bcn-aim:8042"
       MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
+      ALLOW_INIT_WEIGHTS: "0"
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
     networks:
       - odelia-network
     ports:
@@ -311,11 +255,7 @@ services:
       start_period: 90s
 
   orthanc-router-odelia-divide-and-conquer:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
+    image: *orthanc-router-image
     hostname: orthanc-router-odelia-divide-and-conquer
     container_name: odelia-orthanc-router-odelia-divide-and-conquer
     volumes:
@@ -341,29 +281,28 @@ services:
       - ORTHANC__PYTHON_SCRIPT=/python/server.py
       - ORTHANC__PYTHON_VERBOSE=true
       - MODEL_BACKEND_URL=http://odelia-classification-divide-and-conquer:5556
-      - AI_NAME=ODELIA DivideAndConquer init weights preview
+      - AI_NAME=MeisenMeister swarm August 2026
     depends_on:
       odelia-classification-divide-and-conquer:
         condition: service_healthy
 
   odelia-classification-divide-and-conquer:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: odelia-classification/Dockerfile
-      args:
-        MODEL: DivideAndConquer
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-classification-divide-and-conquer:${TAG:-0.1.0}
+    image: *divide-and-conquer-image
     container_name: odelia-classification-divide-and-conquer
+    restart: unless-stopped
     environment:
       ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       ORTHANC_URL: "http://orthanc-router-odelia-divide-and-conquer:8042"
       MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
+      ALLOW_INIT_WEIGHTS: "0"
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
     networks:
       - odelia-network
     ports:
       - target: 5556
-        published: "5561"
+        published: "${DIVIDE_AND_CONQUER_PORT:-5561}"
         host_ip: "${BIND_HOST:-}"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
@@ -373,11 +312,7 @@ services:
       start_period: 90s
 
   orthanc-router-odelia-lme-abmil:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
+    image: *orthanc-router-image
     hostname: orthanc-router-odelia-lme-abmil
     container_name: odelia-orthanc-router-odelia-lme-abmil
     volumes:
@@ -403,24 +338,23 @@ services:
       - ORTHANC__PYTHON_SCRIPT=/python/server.py
       - ORTHANC__PYTHON_VERBOSE=true
       - MODEL_BACKEND_URL=http://odelia-classification-lme-abmil:5556
-      - AI_NAME=ODELIA LME_ABMIL init weights preview
+      - AI_NAME=ABMIL swarm May 2026
     depends_on:
       odelia-classification-lme-abmil:
         condition: service_healthy
 
   odelia-classification-lme-abmil:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: odelia-classification/Dockerfile
-      args:
-        MODEL: LME_ABMIL
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-classification-lme-abmil:${TAG:-0.1.0}
+    image: *lme-abmil-image
     container_name: odelia-classification-lme-abmil
+    restart: unless-stopped
     environment:
       ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       ORTHANC_URL: "http://orthanc-router-odelia-lme-abmil:8042"
       MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
+      ALLOW_INIT_WEIGHTS: "0"
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
     networks:
       - odelia-network
     ports:
@@ -434,74 +368,9 @@ services:
       retries: 5
       start_period: 90s
 
-  orthanc-router-odelia-mst:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
-    hostname: orthanc-router-odelia-mst
-    container_name: odelia-orthanc-router-odelia-mst
-    volumes:
-      - ./config/orthanc-router.json:/etc/orthanc/orthanc.json:ro
-      - ./volumes/orthanc-router-odelia-mst-db/:/var/lib/orthanc/db/
-      - ./orthanc/router/server.py:/python/server.py
-      - ./orthanc/MLIntegration/odelia-classification/manifest.json:/etc/orthanc/manifest.json:ro
-    restart: unless-stopped
-    networks:
-      - odelia-network
-    ports:
-      - target: 4242 # DICOM
-        published: "4249"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP
-        published: "8049"
-        host_ip: "${BIND_HOST:-}"
-    environment:
-      - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
-      - ORTHANC__NAME=orthanc-router-odelia-mst
-      - VERBOSE_ENABLED=true
-      - VERBOSE_STARTUP=true
-      - ORTHANC__PYTHON_SCRIPT=/python/server.py
-      - ORTHANC__PYTHON_VERBOSE=true
-      - MODEL_BACKEND_URL=http://odelia-classification-mst:5556
-      - AI_NAME=ODELIA MST init weights preview
-    depends_on:
-      odelia-classification-mst:
-        condition: service_healthy
-
-  odelia-classification-mst:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: odelia-classification/Dockerfile
-      args:
-        MODEL: MST
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-classification-mst:${TAG:-0.1.0}
-    container_name: odelia-classification-mst
-    environment:
-      ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
-      ORTHANC_URL: "http://orthanc-router-odelia-mst:8042"
-      MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
-    networks:
-      - odelia-network
-    ports:
-      - target: 5556
-        published: "5563"
-        host_ip: "${BIND_HOST:-}"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 90s
-
   orthanc-router-odelia-pimed:
-    profiles: [odelia-models]
-    build:
-      context: ./orthanc/router
-      dockerfile: Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-orthanc-router:${TAG:-0.1.0}
+    profiles: [model-previews]
+    image: *orthanc-router-image
     hostname: orthanc-router-odelia-pimed
     container_name: odelia-orthanc-router-odelia-pimed
     volumes:
@@ -533,18 +402,19 @@ services:
         condition: service_healthy
 
   odelia-classification-pimed:
-    profiles: [odelia-models]
+    profiles: [model-previews]
     build:
       context: ./orthanc/MLIntegration
       dockerfile: odelia-classification/Dockerfile
       args:
         MODEL: Pimed
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-classification-pimed:${TAG:-0.1.0}
+    image: odelia-classification-pimed:local # built from this checkout, never published
     container_name: odelia-classification-pimed
     environment:
       ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       ORTHANC_URL: "http://orthanc-router-odelia-pimed:8042"
       MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
+      ALLOW_INIT_WEIGHTS: "1" # Explicit preview; trained overrides set this to 0.
     networks:
       - odelia-network
     ports:
@@ -562,14 +432,9 @@ services:
   # Supports two backends: Ollama (default) and llama.cpp (optional).
   # Override via .env or shell: BACKEND_TYPE=llamacpp OLLAMA_URL=http://llamacpp-server:8090
   chat-middleware:
-    build:
-      context: ./orthanc/MLIntegration
-      dockerfile: chat-middleware/Dockerfile
-    image: ${DOCKER_HUB_USERNAME:-stratifai}/odelia-chat:${TAG:-0.1.0}
+    image: *chat-image
     container_name: odelia-chat
     environment:
-      CHAT_ALLOWED_ORIGINS: "${CHAT_ALLOWED_ORIGINS:-}"
-      CHAT_WEBSOCKET_ORIGIN_CHECK: "${CHAT_WEBSOCKET_ORIGIN_CHECK:-0}"
       OLLAMA_URL: "${OLLAMA_URL:-http://host.docker.internal:11434}"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-thiagomoraes/medgemma-1.5-4b-it:F16}"
       BACKEND_TYPE: "${BACKEND_TYPE:-ollama}"
@@ -599,6 +464,9 @@ services:
       # Optional comma-separated substrings narrowing the cloud model menu.
       # OpenRouter lists several hundred models; most deployments want a handful.
       CLOUD_MODEL_FILTER: "${CLOUD_MODEL_FILTER:-}"
+      CHAT_ALLOWED_ORIGINS: "${CHAT_ALLOWED_ORIGINS:-}"
+      CHAT_WEBSOCKET_ORIGIN_CHECK: "${CHAT_WEBSOCKET_ORIGIN_CHECK:-0}"
+      ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       WADO_BASE_URL: "http://orthanc-viewer:8042/dicom-web"
       NUM_SLICES: "5"
       MAX_CACHE_ENTRIES: "100"
@@ -680,6 +548,7 @@ services:
     container_name: keycloak
     volumes:
       - ./config/ohif-keycloak-realm.json:/opt/keycloak/data/import/ohif-keycloak-realm.json
+      - ./themes/odelia:/opt/keycloak/themes/odelia:ro
     environment:
       # Database
       KC_DB_URL_HOST: postgres

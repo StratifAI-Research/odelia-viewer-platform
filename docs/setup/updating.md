@@ -7,7 +7,7 @@ to rotate credentials, enable a security policy, or upgrade your language model.
 ## Before updating
 
 Record the current Git revision, container image digests, selected Compose services/profiles,
-and any shell-only overrides such as `VIEWER_TAG`. Keep secret values out of logs and
+and any local Compose override files. Keep secret values out of logs and
 support tickets. Record the current `ohif_viewer` client's PKCE setting and your rollback
 release. Compare the release's Compose/config changes with your own configuration.
 
@@ -21,22 +21,29 @@ isolated environment before relying on it. Never remove persistent volumes to up
 Fetch the intended release and review its changes before switching your checkout. Resolve
 local modifications explicitly. Do not overwrite your `.env` with an example.
 
+The published images are listed under `x-images` in `docker-compose.yml`. Compose
+overrides take precedence. Move any old `TAG`, `VIEWER_TAG` or `*_IMAGE` environment
+settings to `docker-compose.override.yml` as shown in `docker-compose.override.example.yml`.
+See the [changelog](../../CHANGELOG.md) and [release rollback instructions](../releases.md#go-back-to-an-older-release).
+
 Build/pull the affected images before interruption, using your existing project name,
 profiles, release pins and overrides. For example, for a viewer-only update:
 
 ```bash
-# Set VIEWER_TAG to the reviewed release; retain other deployment overrides.
 docker compose pull viewer
 docker compose up -d --no-deps viewer
 docker compose ps viewer
 ```
 
-For locally built platform changes, build the selected services first, then recreate those
-services using the same project/options. This security release changes viewer configuration,
-MST loading, chat origin checks, and routing/WADO helpers: rebuild the relevant platform
-images if you use source builds. Router and ML shared-code changes are baked into images.
-The viewer's `host_allowlist.py` and Python plugin are bind-mounted in the default stack,
-so restart that service after updating those files.
+For a full-stack upgrade, pull the selected images and run `docker compose up -d
+--remove-orphans` with your existing profiles. This removes the retired MedGemma MRI
+containers and preserves their data volumes. Pull the optional language-model server
+with `docker compose --profile llamacpp pull llamacpp-server` if you run that profile.
+
+The Orthanc router and chat images must contain the new policy code before enabling
+these settings. To build them from this checkout, include `docker-compose.dev.yml`
+alongside `docker-compose.yml` and use `up -d --build` for the selected services.
+The Orthanc viewer plugin is bind-mounted. Restart it after updating the plugin.
 
 Do not use an unqualified `docker compose up` that enables services you previously omitted.
 Do not change the Ollama/OpenRouter model as part of this update. Avoid taking down
@@ -60,21 +67,26 @@ Do not recreate/import over the realm, remove the PostgreSQL volume, or replace 
 keys, issuer, redirect URIs, or authentication flows. Passwords, optional OTP enrollment,
 session durations, silent renewal, and logout cleanup are unchanged.
 
-### MST model integrity
+### Model artifacts and DICOM retrieval
 
-MST code, configuration and weights are pinned to revision
-`fb680403cf5e15958ddf6182f0b7bfff8b71a0f4` of `ODELIA-AI/MST`.
-The integrity metadata `orthanc/MLIntegration/MST-classification/model-integrity.json`
-contains expected SHA-256 values for all four files. These bytes match the previously
-inspected running MST bundle and its secondary config/weight cache. Loading checks
-the complete bundle before importing Python; configuration and weights are loaded directly
-from verified local files.
+The five trained services (MST, Agaldran, BCN-AIM, Divide-and-Conquer and LME-ABMIL)
+use digest-pinned images with baked weights. Their common loader checks the weight
+SHA-256 against release/build metadata and strictly loads the checkpoint offline.
+Pimed is an opt-in preview with initialization weights. See [model deployment and
+verification](../usage/loading_model_weights.md).
 
-Check your own deployment's model baseline before adopting this release. If you intentionally
-use different bytes, review and validate the updated integrity metadata and full commit together.
-Do not disable verification to accept unexplained mismatches. This is integrity against a
-reviewed checksums, not a signature from the model publisher. Keep `transformers==5.3.0`;
-preprocessing and model architecture are unchanged.
+These services and chat use the shared WADO client to retrieve DICOM series.
+The model-side host allowlist requires a trained image containing the updated
+client. The model image digests in this checkout predate this change. To adopt
+it inside the trained containers, build from this revision with the same approved
+model releases, validate the images, and select their new digests using the
+[trained image workflow](../usage/loading_model_weights.md). Rebuilding the
+platform router or chat alone updates only those services. Pimed receives the
+client when its local preview image is rebuilt.
+
+The separate legacy `MST-classification/` implementation verifies four files from
+the pinned `ODELIA-AI/MST` revision before importing model code or loading weights.
+This applies to custom deployments of that implementation.
 
 ### Optional controls and credentials
 
@@ -87,7 +99,7 @@ operator supplies overrides. Environment variables do not constitute a secret va
 | `KEYCLOAK_ADMIN_PASSWORD` | Keycloak bootstrap admin password; default `admin`. |
 | `GF_SECURITY_ADMIN_PASSWORD` | Grafana admin initialization password; default `odelia`. |
 | `BIND_HOST=127.0.0.1` | Restrict published ports to loopback; breaks direct LAN access unless another ingress is provided. |
-| `ROUTER_HOST_ALLOWLIST` | Comma-separated allowed destination hostnames for routing/WADO retrieval. Empty preserves existing routing. When set, HTTP redirects are refused on protected paths; include every intended PACS/router/subscriber host. |
+| `ROUTER_HOST_ALLOWLIST` | Comma-separated allowed destination hostnames for routing/WADO retrieval. Empty preserves existing routing. When set, HTTP redirects are refused on protected paths; include every intended PACS, router and subscriber host and the host in chat’s `WADO_BASE_URL` (normally `orthanc-viewer`). |
 | `CHAT_WEBSOCKET_ORIGIN_CHECK=1` | Check browser origins before chat session allocation. Default `0` preserves existing clients. |
 | `CHAT_ALLOWED_ORIGINS` | Comma-separated viewer origins for HTTP CORS and the optional WebSocket check; use exact scheme/host/port. |
 

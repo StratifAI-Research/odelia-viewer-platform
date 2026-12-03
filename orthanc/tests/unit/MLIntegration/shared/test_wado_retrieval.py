@@ -118,3 +118,19 @@ def test_retrieve_via_wado_rs_derives_base_url(retrieval_url, expected_base):
             {"retrieval_url": retrieval_url, "study_uid": "S", "series_uid": "Q"},
         ])
     mock_cls.assert_called_once_with(url=expected_base)
+
+def test_configured_allowlist_applies_to_shared_wado(monkeypatch):
+    from shared.wado_retrieval import retrieve_via_wado_rs
+    from shared.exceptions import DicomRetrievalError
+
+    monkeypatch.setenv("ROUTER_HOST_ALLOWLIST", " archives, PACS ")
+    series = {"retrieval_url": "http://pacs:8042/dicom-web", "study_uid": "1.2", "series_uid": "1.3"}
+    with patch("shared.wado_retrieval.DICOMwebClient") as client:
+        client.return_value.retrieve_series.return_value = []
+        assert retrieve_via_wado_rs([series]) == []
+        assert client.call_args.kwargs["session"].max_redirects == 0
+        assert client.call_args.kwargs["url"] == series["retrieval_url"]
+        client.reset_mock()
+        with pytest.raises(DicomRetrievalError, match="ROUTER_HOST_ALLOWLIST"):
+            retrieve_via_wado_rs([{**series, "retrieval_url": "https://other-pacs/dicom-web"}])
+        client.assert_not_called()

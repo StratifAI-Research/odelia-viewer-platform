@@ -677,7 +677,7 @@ Notes:
   provide one, use
   [`odelia-classification/manifest.json`](../../orthanc/MLIntegration/odelia-classification/manifest.json)
   as the worked example.
-- The `${BIND_HOST:-}` prefix on each port keeps localhost-restriction
+- The optional `BIND_HOST` prefix on each port keeps localhost-restriction
   working (see [`restrict-to-localhost.md`](../security/restrict-to-localhost.md)).
 - A live example is `odelia-classification-mst` / `orthanc-router-mst` in
   `docker-compose.yml`. The five trained pairs start by default; only Pimed

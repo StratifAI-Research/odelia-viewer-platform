@@ -7,20 +7,11 @@ import time
 from datetime import datetime
 
 import requests
+from host_allowlist import host_is_allowed
 from wado_utils import retrieve_series_metadata_sorted
 
 from ups.storage import ups_storage
 from ups.workitem import UPSWorkitem
-
-# Optional outbound-host allowlist (ROUTER_HOST_ALLOWLIST env var). Empty /
-# unset preserves current research behaviour. See docs/security/production-hardening.md.
-try:
-    from host_allowlist import host_is_allowed
-except Exception:
-
-    def host_is_allowed(_url: str) -> bool:
-        return True
-
 
 # Get MODEL_BACKEND_URL from environment (configured per router instance in docker-compose)
 MODEL_BACKEND_URL = os.environ.get("MODEL_BACKEND_URL", "http://breast-cancer-classification:5555")
@@ -46,6 +37,7 @@ def notify_subscriber(workitem: UPSWorkitem, subscriber_url: str) -> None:
     try:
         response = requests.post(
             f"{subscriber_url}/ups-rs/workitems/{workitem.workitem_uid}",
+            allow_redirects=not bool(os.getenv("ROUTER_HOST_ALLOWLIST", "").strip()),
             data=workitem.to_json(),
             headers={"Content-Type": "application/dicom+json"},
             timeout=5,
@@ -153,6 +145,7 @@ def process_workitem(workitem: UPSWorkitem) -> None:
             step_start = time.time()
             model_response = requests.post(
                 f"{MODEL_BACKEND_URL}/analyze/mri",
+                allow_redirects=not bool(os.getenv("ROUTER_HOST_ALLOWLIST", "").strip()),
                 json=model_request_body,
                 timeout=1000,
             )
@@ -321,6 +314,7 @@ def process_workitem(workitem: UPSWorkitem) -> None:
                 upload_item_start = time.time()
                 response = requests.post(
                     "http://orthanc-viewer:8042/instances",
+                    allow_redirects=not bool(os.getenv("ROUTER_HOST_ALLOWLIST", "").strip()),
                     data=dicom_bytes,
                     headers={"Content-Type": "application/dicom"},
                     timeout=10,

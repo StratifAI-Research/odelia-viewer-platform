@@ -37,7 +37,7 @@
 services:
   <router>:
     # Same router image as the other routers in docker-compose.yml (*orthanc-router-image).
-    image: stratifai/odelia-orthanc-router:2.3.1
+    image: stratifai/odelia-orthanc-router:2.4.0
     hostname: <router>
     container_name: odelia-<router>
     volumes:
@@ -49,9 +49,10 @@ services:
     networks:
       - odelia-network
     ports:
-      - '${BIND_HOST:-}<dicom-port>:4242' # DICOM
-      - '${BIND_HOST:-}<http-port>:8042' # HTTP
+      - '${BIND_HOST:+${BIND_HOST}:}<dicom-port>:4242' # DICOM
+      - '${BIND_HOST:+${BIND_HOST}:}<http-port>:8042' # HTTP
     environment:
+      - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=<router>
       - VERBOSE_ENABLED=true
       - VERBOSE_STARTUP=true
@@ -72,13 +73,14 @@ services:
     image: <svc>:local # built from this checkout until it has a published image
     container_name: <svc>
     environment:
+      ROUTER_HOST_ALLOWLIST: "${ROUTER_HOST_ALLOWLIST:-}"
       ORTHANC_URL: "http://<router>:8042"
       MODEL_DEVICE: "${MODEL_DEVICE:-cpu}"
       ALLOW_INIT_WEIGHTS: "1" # Development preview; set to 0 for trained deployments.
     networks:
       - odelia-network
     ports:
-      - '${BIND_HOST:-}<backend-port>:5556'
+      - '${BIND_HOST:+${BIND_HOST}:}<backend-port>:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s

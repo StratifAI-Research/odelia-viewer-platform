@@ -28,9 +28,7 @@ services:
       - ./VERSION:/usr/share/nginx/html/platform-version.txt:ro
  #     - ./logs/nginx:/var/log/nginx
     ports:
-      - target: 8081
-        published: "8081"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}8081:8081'
     depends_on:
       - orthanc-viewer
       - keycloak
@@ -61,12 +59,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 8042 # HTTP port
-        published: "8000"
-        host_ip: "${BIND_HOST:-}"
-      - target: 4242 # DICOM port
-        published: "2000"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}8000:8042' # HTTP port
+      - '${BIND_HOST:+${BIND_HOST}:}2000:4242' # DICOM port
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=orthanc-viewer
@@ -91,12 +85,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 4242 # DICOM port (avoid conflict)
-        published: "4243"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP port (avoid conflict)
-        published: "8043"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}4243:4242' # DICOM port (avoid conflict)
+      - '${BIND_HOST:+${BIND_HOST}:}8043:8042' # HTTP port (avoid conflict)
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=orthanc-router-mst
@@ -127,9 +117,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5556
-        published: "5556"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}5556:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s
@@ -153,12 +141,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 4242 # DICOM
-        published: "4245"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP
-        published: "8045"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}4245:4242' # DICOM
+      - '${BIND_HOST:+${BIND_HOST}:}8045:8042' # HTTP
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=orthanc-router-odelia-agaldran
@@ -187,9 +171,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5556
-        published: "5558"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}5558:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s
@@ -210,12 +192,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 4242 # DICOM
-        published: "4246"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP
-        published: "8046"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}4246:4242' # DICOM
+      - '${BIND_HOST:+${BIND_HOST}:}8046:8042' # HTTP
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=orthanc-router-odelia-bcn-aim
@@ -244,9 +222,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5556
-        published: "5559"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}5559:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s
@@ -267,12 +243,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 4242 # DICOM
-        published: "4247"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP
-        published: "8047"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}4247:4242' # DICOM
+      - '${BIND_HOST:+${BIND_HOST}:}8047:8042' # HTTP
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=orthanc-router-odelia-divide-and-conquer
@@ -301,9 +273,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5556
-        published: "${DIVIDE_AND_CONQUER_PORT:-5561}"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}${DIVIDE_AND_CONQUER_PORT:-5561}:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s
@@ -324,12 +294,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 4242 # DICOM
-        published: "4248"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP
-        published: "8048"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}4248:4242' # DICOM
+      - '${BIND_HOST:+${BIND_HOST}:}8048:8042' # HTTP
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=orthanc-router-odelia-lme-abmil
@@ -358,9 +324,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5556
-        published: "5562"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}5562:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s
@@ -382,12 +346,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 4242 # DICOM
-        published: "4250"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP
-        published: "8050"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}4250:4242' # DICOM
+      - '${BIND_HOST:+${BIND_HOST}:}8050:8042' # HTTP
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=orthanc-router-odelia-pimed
@@ -418,9 +378,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5556
-        published: "5564"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}5564:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s
@@ -473,9 +431,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5560
-        published: "5560"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}5560:5560'
     depends_on:
       - orthanc-viewer
     # Enable host.docker.internal on Linux
@@ -493,9 +449,7 @@ services:
     volumes:
       - ./volumes/models:/models:ro
     ports:
-      - target: 8090
-        published: "8090"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}8090:8090'
     networks:
       - odelia-network
     restart: unless-stopped
@@ -525,9 +479,7 @@ services:
     image: grafana/grafana:11.1.0
     container_name: odelia-grafana
     ports:
-      - target: 3000
-        published: "3000"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}3000:3000'
     user: "0:0"                          # run as root
     environment:
       - GF_INSTALL_PLUGINS=frser-sqlite-datasource
@@ -574,9 +526,7 @@ services:
       # added later
       PROXY_ADDRESS_FORWARDING: "true"
     ports:
-      - target: 8080
-        published: "8080"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}8080:8080'
     depends_on:
       - postgres
     restart: unless-stopped

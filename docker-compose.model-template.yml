@@ -49,12 +49,8 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 4242 # DICOM
-        published: "<dicom-port>"
-        host_ip: "${BIND_HOST:-}"
-      - target: 8042 # HTTP
-        published: "<http-port>"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}<dicom-port>:4242' # DICOM
+      - '${BIND_HOST:+${BIND_HOST}:}<http-port>:8042' # HTTP
     environment:
       - ROUTER_HOST_ALLOWLIST=${ROUTER_HOST_ALLOWLIST:-}
       - ORTHANC__NAME=<router>
@@ -84,9 +80,7 @@ services:
     networks:
       - odelia-network
     ports:
-      - target: 5556
-        published: "<backend-port>"
-        host_ip: "${BIND_HOST:-}"
+      - '${BIND_HOST:+${BIND_HOST}:}<backend-port>:5556'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5556/health"]
       interval: 10s

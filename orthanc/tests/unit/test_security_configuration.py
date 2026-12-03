@@ -1,5 +1,8 @@
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 import pytest
 
@@ -67,3 +70,27 @@ def test_wado_allowlist_reaches_chat_routers_and_model_images():
             assert (ROOT / source).is_file()
             assert Path(source).name == Path(target).name
             assert mode == "ro"
+
+@pytest.mark.parametrize("address", [None, "127.0.0.1", "::1"])
+def test_docker_compose_resolves_published_ports(address):
+    """Check the actual Compose parser. No engine or running services are required."""
+    if shutil.which("docker-compose"):
+        compose = ["docker-compose"]
+    elif shutil.which("docker"):
+        compose = ["docker", "compose"]
+    else:
+        pytest.skip("Docker Compose is unavailable")
+    env = os.environ.copy()
+    env.pop("BIND_HOST", None)
+    if address:
+        env["BIND_HOST"] = address
+    env["DIVIDE_AND_CONQUER_PORT"] = "15561"
+    output = subprocess.check_output(
+        [*compose, "-f", "docker-compose.yml", "-f", "docker-compose.model-allowlist.yml",
+         "--profile", "*", "config", "--format", "json"],
+        cwd=ROOT, env=env, text=True,
+    )
+    services = json.loads(output)["services"]
+    ports = [port for service in services.values() for port in service.get("ports", [])]
+    assert ports and all(port.get("host_ip") == address for port in ports)
+    assert services["odelia-classification-divide-and-conquer"]["ports"][0]["published"] == "15561"

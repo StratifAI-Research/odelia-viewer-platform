@@ -40,14 +40,11 @@ written as:
 
 ```yaml
 ports:
-  - target: 8081
-    published: "8081"
-    host_ip: "${BIND_HOST:-}"
+  - '${BIND_HOST:+${BIND_HOST}:}8081:8081'
 ```
 
-Docker Compose interpolates the `host_ip` field, so this
-single env var flips every published port in the stack at once. No
-override files, no parallel definitions to drift.
+Compose adds the address and its separator only when `BIND_HOST` has a value.
+With the variable unset it publishes `8081:8081` using the runtime’s default binding.
 
 ## Affected ports
 

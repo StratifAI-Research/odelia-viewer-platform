@@ -22,7 +22,7 @@ N/A
 
 ### Changed
 
-N/A
+- Updated the viewer demo to show how to upload a DICOM folder and check which files were skipped (#70).
 
 ### Deprecated
 

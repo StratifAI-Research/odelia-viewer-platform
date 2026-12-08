@@ -1,0 +1,17 @@
+# Use the reviewed shared WADO client with trained images that predate it.
+# The trained weights and model code continue to come from the selected image.
+x-wado-volumes: &wado-volumes
+  - ./orthanc/MLIntegration/shared/wado_retrieval.py:/app/shared/wado_retrieval.py:ro
+  - ./orthanc/MLIntegration/shared/http_urls.py:/app/shared/http_urls.py:ro
+
+services:
+  odelia-classification-mst:
+    volumes: *wado-volumes
+  odelia-classification-agaldran:
+    volumes: *wado-volumes
+  odelia-classification-bcn-aim:
+    volumes: *wado-volumes
+  odelia-classification-divide-and-conquer:
+    volumes: *wado-volumes
+  odelia-classification-lme-abmil:
+    volumes: *wado-volumes

@@ -74,3 +74,14 @@ def test_resolve_within_rejection_does_not_leak_path(tmp_path):
 
     assert secret not in str(exc_info.value)
     assert "etc" not in str(exc_info.value)
+
+
+def test_initialize_prepares_verified_model_once(tmp_path, monkeypatch):
+    service = _make_service(tmp_path)
+    import model_service
+
+    load = MagicMock(return_value=(MagicMock(), MagicMock(), {"model_name": "MST", "architecture": "MST"}))
+    monkeypatch.setattr(model_service, "load_mst_model", load)
+    service.initialize_model()
+
+    load.assert_called_once_with(prepare_files=True)

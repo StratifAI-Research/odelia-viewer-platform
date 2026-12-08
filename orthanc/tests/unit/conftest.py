@@ -30,6 +30,12 @@ if _FB_DIR_CREATED_BY_US:
     atexit.register(lambda: shutil.rmtree(_FB_DIR_TO_CLEAN, ignore_errors=True))
 
 
+@pytest.fixture(autouse=True)
+def isolate_router_allowlist(monkeypatch):
+    """Each unit test opts into a routing policy independently of the developer's shell."""
+    monkeypatch.delenv("ROUTER_HOST_ALLOWLIST", raising=False)
+
+
 def _no_orthanc_handler(*a, **kw):
     raise RuntimeError(
         'orthanc REST/DICOM call from a test that did not request the rest_fake '

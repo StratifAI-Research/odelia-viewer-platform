@@ -10,21 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import orthanc
+from host_allowlist import host_is_allowed
 
 from ups.processor import process_workitem
 from ups.storage import ups_storage
 from ups.workitem import UPSWorkitem
-
-# Optional outbound-host allowlist (ROUTER_HOST_ALLOWLIST env var). When
-# unset/empty, host_is_allowed() returns True — preserves current research
-# behaviour. See docs/security/production-hardening.md.
-try:
-    from host_allowlist import host_is_allowed
-except Exception:
-
-    def host_is_allowed(_url: str) -> bool:
-        return True
-
 
 MANIFEST_PATH = os.environ.get("AI_MANIFEST_PATH", "/etc/orthanc/manifest.json")
 

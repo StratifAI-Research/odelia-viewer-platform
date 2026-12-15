@@ -322,10 +322,47 @@ jobs:
           # change lands, since the six matrix jobs run in parallel this run.
           cache-to: ${{ matrix.cache_to }}
 
+  # The verification report of a release (verification/README.md): the unit tests run
+  # on the release commit, every evidence test must pass, and the report is attached to
+  # the GitHub Release. If the evidence fails, the images stay untagged (sha-<commit>
+  # only) and there is no git tag and no GitHub Release. No secrets here.
+  verification:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/python-test
+        with:
+          working-directory: orthanc
+
+      # odelia-viewer's tests are evidence too, at the viewer version this release ships.
+      - name: Fetch odelia-viewer at the version shipped
+        run: |
+          viewer=$(sed -n 's#.*stratifai/odelia-viewer:\([0-9][0-9.]*\).*#\1#p' docker-compose.yml | head -1)
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$viewer" \
+            https://github.com/StratifAI-Research/odelia-viewer.git "$RUNNER_TEMP/odelia-viewer"
+
+      - name: Verification evidence
+        run: >
+          python3 .github/scripts/verification.py check
+          --results orthanc/outputs/pytest.xml
+          --repo "odelia-viewer=$RUNNER_TEMP/odelia-viewer"
+          --output "$RUNNER_TEMP/report/verification-report.md"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verification-report
+          path: ${{ runner.temp }}/report/verification-report.md
+          retention-days: 90
+
   # Gives this commit's images their version tag and moves `latest` to them.
   # Nothing is rebuilt: a release ships exactly the images this run built.
   publish:
-    needs: [version, build]
+    needs: [version, build, verification]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     environment: release
@@ -395,6 +432,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6.0.2
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: verification-report
+          path: ${{ runner.temp }}/report
+
       - name: Create the git tag and GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -402,9 +444,25 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
           tag="v${VERSION}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; nothing to do."
+          report="$RUNNER_TEMP/report/verification-report.md#Verification report (verification-report.md)"
+          # gh creates a release with a file as a draft, uploads the file, then
+          # publishes it. If an earlier attempt stopped in between, finish its work.
+          # A failed upload can leave an empty file under the report's name, so a
+          # report counts only if it is complete; on a draft, this run's replaces it.
+          if gh release view "$tag" --json isDraft,targetCommitish,assets > "$RUNNER_TEMP/release.json" 2>/dev/null; then
+            target=$(jq -r .targetCommitish "$RUNNER_TEMP/release.json")
+            [ "$target" = "$SHA" ] \
+              || fail "a release $tag for $target exists, not for $SHA; if it is a draft, delete it on GitHub and re-run"
+            if [ "$(jq -r .isDraft "$RUNNER_TEMP/release.json")" = true ]; then
+              gh release upload "$tag" "$report" --clobber
+              gh release edit "$tag" --draft=false
+            elif ! jq -e '.assets[] | select(.name == "verification-report.md" and .state == "uploaded" and .size > 0)' \
+                "$RUNNER_TEMP/release.json" >/dev/null; then
+              gh release upload "$tag" "$report" --clobber
+            fi
+            echo "Release $tag exists, with its verification report."
             exit 0
           fi
           # The notes are this version's section of CHANGELOG.md without its empty
@@ -417,4 +475,6 @@ jobs:
           if ! grep -qF "ODELIA Viewer ${viewer}" "$RUNNER_TEMP/notes.md"; then
             printf '\nShips ODELIA Viewer %s.\n' "$viewer" >> "$RUNNER_TEMP/notes.md"
           fi
-          gh release create "$tag" --target "$SHA" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          printf '\nThe verification report of this release is attached below.\n' >> "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --target "$SHA" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$report"

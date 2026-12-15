@@ -5,6 +5,7 @@ asyncio_mode = "auto"
 markers = [
   "unit: fast tests with no external services; default CI run",
   "integration: tests requiring a live Orthanc instance (skipped automatically if unreachable)",
+  "verifies(*check_ids): evidence for verification checks, e.g. verifies(\"VER-042.1\"); see verification/README.md",
 ]
 
 

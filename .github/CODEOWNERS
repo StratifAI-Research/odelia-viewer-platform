@@ -4,7 +4,12 @@
 # that calls it, so it needs the same review as the workflow file itself. The
 # same holds for scripts under .github/scripts/: the release job runs one with
 # permission to create tags and releases.
+#
+# verification/ holds the verification items and the list of tests that are evidence
+# for them (verification/README.md). Adding, changing or removing evidence changes that
+# list, so it needs the approval of a code owner acting for QA.
 # Everything else in the repository follows the normal single-approval rule.
+/verification/        @SAI-Firas @SAI-Omar @mueller-franzes
 /.github/workflows/   @SAI-Firas @SAI-Omar @mueller-franzes
 /.github/actions/     @SAI-Firas @SAI-Omar @mueller-franzes
 /.github/scripts/     @SAI-Firas @SAI-Omar @mueller-franzes

@@ -97,7 +97,7 @@ patch.
 | --- | --- |
 | Pull request | Builds the images; checks the version bump (see below). Uploads nothing. |
 | Merge to `main` | Builds the images to catch breakage. Uploads nothing. |
-| Merge that changes the version | Builds the images and uploads them as `sha-<commit>`, then tags those same images `X.Y.Z` and `latest` and creates the `vX.Y.Z` git tag and the GitHub Release. Its text is the version's changelog section. |
+| Merge that changes the version | Builds the images, uploads them as `sha-<commit>` and runs the unit tests. If every verification evidence test passed, tags those same images `X.Y.Z` and `latest` and creates the `vX.Y.Z` git tag and the GitHub Release. Its text is the version's changelog section; the verification report ([`verification/`](../verification/README.md)) is attached to it. |
 
 Only releases reach Docker Hub, because sites only run releases. There, `sha-<commit>`
 and `X.Y.Z` never change, and `latest` always means the newest release. To try
@@ -117,6 +117,11 @@ Open one PR in this repository that:
    ```bash
    docker buildx imagetools inspect stratifai/odelia-viewer:2.3.1 --format '{{.Manifest.Digest}}'
    ```
+
+   A new viewer can bring new or changed verification evidence. If the PR's
+   **Python tests** job says so, run `python3 .github/scripts/verification.py lock`
+   with odelia-viewer cloned next to this repository and its tags fetched, and commit
+   the result ([`verification/`](../verification/README.md)).
 
 4. In [`CHANGELOG.md`](../CHANGELOG.md), renames `## [Unreleased]` to
    `## [2.3.1] - YYYY-MM-DD` (the planned merge date), adds this PR's own lines and
@@ -169,6 +174,7 @@ so while it is pinned, merge the platform PR soon after a viewer release.
 | `[X.Y.Z] has no entries` or `needs exactly these headings` | Describe the change under the right heading; keep all eight headings, in order, with N/A under those with nothing new. |
 | `cannot resolve stratifai/<image>:sha-<commit>` | The release build did not upload. Re-run the failed jobs, or fix it on `main` and use Run workflow. |
 | `… already exists with different content` | That version is taken on Docker Hub. Release the next patch. |
+| `The evidence test … failed` (or `was skipped`, `did not run`) | A test that proves a verification check did not pass on the release commit. The `sha-<commit>` images were uploaded, but no version tags and no GitHub Release were created. Fix it on `main`, then use Run workflow. |
 
 ## Trained model images
 

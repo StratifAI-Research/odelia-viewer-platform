@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "about": "Written by `python3 .github/scripts/verification.py lock` from the items (verification/VER-NNN/README.md, the source) and the tests: do not edit. Every verification item with its checks, each check with the tests that are evidence for it, every such test with where to find it and a fingerprint of its code (and for a parametrized Python test its cases, from test results: every one must pass), and under files a fingerprint of each file with evidence tests and of the conftest.py files it uses. Tests in odelia-viewer-platform are those of the commit this file is in; tests in another repository are those of the version under repositories, which this repository ships. A change here needs a code owner's approval. See verification/README.md.",
+  "repositories": {
+    "odelia-viewer": {
+      "github": "StratifAI-Research/odelia-viewer",
+      "version": "v2.3.1",
+      "commit": "0df3aa11afda7d27fb7d88be194169dc72896899"
+    },
+    "odelia-viewer-platform": {
+      "github": "StratifAI-Research/odelia-viewer-platform"
+    }
+  },
+  "items": {
+    "VER-042": {
+      "title": "Feedback-to-output association",
+      "source": "verification/VER-042/README.md",
+      "requirements": [
+        "FR-DM-008"
+      ],
+      "hazards": [
+        "HAZ-043"
+      ],
+      "acceptance_criterion": "Recorded feedback remains associated with the correct study, AI output and processing session.",
+      "checks": {
+        "VER-042.1": {
+          "text": "Feedback sent to the feedback service is stored with the study UID, model name, model version and result time of its AI result, exactly as sent.",
+          "tests": [
+            "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_is_stored_with_the_identity_of_its_result"
+          ]
+        },
+        "VER-042.2": {
+          "text": "Feedback that is missing any of these four values, or has one empty, is rejected, and nothing is stored.",
+          "tests": [
+            "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_a_missing_identity_value_is_rejected",
+            "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_an_empty_identity_value_is_rejected"
+          ]
+        },
+        "VER-042.3": {
+          "text": "Feedback stored for one AI result is never returned for another: not for a different study, model, model version or processing run.",
+          "tests": [
+            "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_is_returned_only_for_its_own_result",
+            "orthanc/tests/unit/viewer/test_feedback_association.py::test_results_without_feedback_return_none",
+            "orthanc/tests/unit/viewer/test_feedback_association.py::test_the_service_returns_feedback_only_for_its_own_result"
+          ]
+        },
+        "VER-042.4": {
+          "text": "The viewer sends feedback with the identity of the AI result currently on screen, and clears the form when a different result is selected. An answer from the feedback service about the result shown before does not change the form of the result now on screen.",
+          "tests": []
+        }
+      }
+    }
+  },
+  "tests": {
+    "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_is_returned_only_for_its_own_result": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
+      "test": "test_feedback_is_returned_only_for_its_own_result",
+      "line": 124,
+      "verifies": [
+        "VER-042.3"
+      ],
+      "fingerprint": "8917ad6d8d58",
+      "cases": [
+        "another model",
+        "another model version",
+        "another processing run",
+        "another study"
+      ]
+    },
+    "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_is_stored_with_the_identity_of_its_result": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
+      "test": "test_feedback_is_stored_with_the_identity_of_its_result",
+      "line": 96,
+      "verifies": [
+        "VER-042.1"
+      ],
+      "fingerprint": "0d545f8adfa0"
+    },
+    "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_a_missing_identity_value_is_rejected": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
+      "test": "test_feedback_with_a_missing_identity_value_is_rejected",
+      "line": 116,
+      "verifies": [
+        "VER-042.2"
+      ],
+      "fingerprint": "cba86fe7cddd",
+      "cases": [
+        "model_name",
+        "model_version",
+        "result_ts",
+        "study_uid"
+      ]
+    },
+    "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_an_empty_identity_value_is_rejected": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
+      "test": "test_feedback_with_an_empty_identity_value_is_rejected",
+      "line": 108,
+      "verifies": [
+        "VER-042.2"
+      ],
+      "fingerprint": "2c7dc026d5d5",
+      "cases": [
+        "model_name-blank",
+        "model_name-empty",
+        "model_name-null",
+        "model_version-blank",
+        "model_version-empty",
+        "model_version-null",
+        "result_ts-blank",
+        "result_ts-empty",
+        "result_ts-null",
+        "study_uid-blank",
+        "study_uid-empty",
+        "study_uid-null"
+      ]
+    },
+    "orthanc/tests/unit/viewer/test_feedback_association.py::test_results_without_feedback_return_none": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
+      "test": "test_results_without_feedback_return_none",
+      "line": 157,
+      "verifies": [
+        "VER-042.3"
+      ],
+      "fingerprint": "62831ae67abd"
+    },
+    "orthanc/tests/unit/viewer/test_feedback_association.py::test_the_service_returns_feedback_only_for_its_own_result": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
+      "test": "test_the_service_returns_feedback_only_for_its_own_result",
+      "line": 143,
+      "verifies": [
+        "VER-042.3"
+      ],
+      "fingerprint": "5ca257b2a45f",
+      "cases": [
+        "another model",
+        "another model version",
+        "another processing run",
+        "another study"
+      ]
+    }
+  },
+  "files": {
+    "orthanc/tests/conftest.py": "93bcac9a8487",
+    "orthanc/tests/unit/conftest.py": "5d46855c4f14",
+    "orthanc/tests/unit/viewer/conftest.py": "09d844c8f32b",
+    "orthanc/tests/unit/viewer/test_feedback_association.py": "d256b4de251c"
+  }
+}

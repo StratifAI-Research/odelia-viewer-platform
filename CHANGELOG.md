@@ -22,7 +22,7 @@ N/A
 
 ### Changed
 
-- Updated the viewer demo to show how to upload a DICOM folder and check which files were skipped (#70).
+N/A
 
 ### Deprecated
 
@@ -35,6 +35,50 @@ N/A
 ### Fixed
 
 N/A
+
+### Security
+
+N/A
+
+### Known limitations
+
+N/A
+
+### Upgrade notes
+
+N/A
+
+## [2.3.2] - 2026-12-15
+
+Ships [ODELIA Viewer 2.3.1](https://github.com/StratifAI-Research/odelia-viewer/releases/tag/v2.3.1).
+
+### Added
+
+- **Verification evidence:** what the platform must be proven to do now lives in the
+  repository (`verification/`), starting with VER-042, feedback staying with the AI
+  result it was given for. Each release carries a verification report: every check, the
+  tests that prove it and their results. A version is released only when all of this
+  repository's evidence tests pass. A check without evidence yet is shown as such:
+  VER-042.4, the viewer's part, until a viewer release with its tests ships. (#71)
+
+### Changed
+
+- Updated the viewer demo to show how to upload a DICOM folder and check which files were skipped (#70).
+
+### Deprecated
+
+N/A
+
+### Removed
+
+N/A
+
+### Fixed
+
+- **Feedback:** the feedback service now also rejects feedback whose study, model name,
+  model version or result time is empty or not text, instead of storing it without the
+  full identity of its AI result. The same holds when an AI result is registered for
+  feedback. (#71)
 
 ### Security
 

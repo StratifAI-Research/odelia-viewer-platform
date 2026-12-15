@@ -25,6 +25,28 @@ jobs:
         with:
           working-directory: orthanc
 
+      # odelia-viewer's tests are evidence too, at the viewer version this commit ships
+      # (docker-compose.yml): fetch that version for verification.py to read.
+      - name: Fetch odelia-viewer at the version shipped
+        if: success() || failure()
+        run: |
+          viewer=$(sed -n 's#.*stratifai/odelia-viewer:\([0-9][0-9.]*\).*#\1#p' docker-compose.yml | head -1)
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$viewer" \
+            https://github.com/StratifAI-Research/odelia-viewer.git "$RUNNER_TEMP/odelia-viewer"
+
+      # Evidence for the verification items in verification/ (see its README): every
+      # test of this repository on verification/evidence.json ran and passed, none was
+      # skipped, and the list matches the items and the code, here and in the viewer
+      # version shipped. Writes the report to the job summary and the artifact. Runs
+      # after failed tests too, to name failed evidence.
+      - name: Verification evidence
+        if: success() || failure()
+        run: >
+          python3 .github/scripts/verification.py check
+          --results orthanc/outputs/pytest.xml
+          --repo "odelia-viewer=$RUNNER_TEMP/odelia-viewer"
+          --output orthanc/outputs/verification-report.md
+
       - name: Upload artifact (main push only)
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v7

@@ -76,7 +76,9 @@ NO_HAZARD = "none"
 # it('submits the result on screen [VER-042.4]', ...). Several: [VER-042.4, VER-013.2].
 JS_TEST_FILE = re.compile(r"\.(?:test|spec)\.[cm]?[jt]sx?$")
 JS_TAG = re.compile(r"\[(VER-\d{3}\.\d+(?:\s*,\s*VER-\d{3}\.\d+)*)\]")
-JS_STRING = re.compile(r"""(['"`])((?:\\.|(?!\1).)*?)\1""")
+# A backslash only as the start of an escape: if it could also match on its own, a line
+# with an unclosed string of many escapes would take exponential time.
+JS_STRING = re.compile(r"""(['"`])((?:\\.|(?!\1)[^\\])*?)\1""")
 JS_CALL = re.compile(r"^(\s*)(it|test|xit|xtest|describe)\b(?:\.\w+)*\s*\(")
 JS_TAG_LIKE = re.compile(r"\[\s*VER-[^\]\n]*\]", re.IGNORECASE)  # to catch malformed tags
 

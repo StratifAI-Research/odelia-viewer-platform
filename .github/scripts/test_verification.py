@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -309,6 +310,12 @@ class Scanning(unittest.TestCase):
     def test_label(self) -> None:
         self.assertEqual(v.label("handles [x] and \\ [VER-007.1, VER-007.2]"),
                          "handles \\[x\\] and \\\\")
+
+    def test_jest_unclosed_string_of_escapes_is_fast(self) -> None:
+        # Took seconds, and twice as long for each further escape, before the fix.
+        start = time.perf_counter()
+        v.scan_js("x.test.ts", "it('" + "\\a" * 26 + "\nit('b [VER-007.1]', () => {\n});\n")
+        self.assertLess(time.perf_counter() - start, 1)
 
     def test_jest_fingerprint_is_the_test_body(self) -> None:
         a, _ = v.scan_js("src/x.test.tsx", JS_TEST)

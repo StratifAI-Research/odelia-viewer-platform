@@ -30,13 +30,21 @@ def mri_sample_file(mri_sample_dir: Path) -> Path:
 
 
 def pytest_itemcollected(item):
-    """Record each test's file and node ID in the JUnit XML (as testcase properties).
-    .github/scripts/verification.py matches the evidence tests of verification/ to their
-    results by these alone, so a result counts only for the test that produced it.
+    """Record which test each result is from in the JUnit XML (as testcase properties): its
+    file and node ID, the check IDs it carries, and the file and line (from 0) its code
+    starts at. .github/scripts/verification.py matches the evidence tests of verification/
+    to their results by these alone, so a result counts only for the test that produced
+    it, not for another function of the same name that replaced it in the file.
     Written as JSON in ASCII, which pytest's XML writer leaves as it is: it rewrites some
     other characters, an emoji into the text #x1F600 for example."""
-    item.user_properties.append(("verification_path", json.dumps(str(item.path))))
-    item.user_properties.append(("verification_nodeid", json.dumps(item.nodeid)))
+    source, line, _ = item.reportinfo()
+    record = {
+        "verification_path": str(item.path),
+        "verification_nodeid": item.nodeid,
+        "verification_checks": [str(c) for m in item.iter_markers("verifies") for c in m.args],
+        "verification_source": [str(source), line],
+    }
+    item.user_properties.extend((name, json.dumps(value)) for name, value in record.items())
 
 
 def pytest_collection_modifyitems(config, items):

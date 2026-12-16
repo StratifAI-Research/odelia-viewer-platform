@@ -71,6 +71,9 @@ cannot be merged until the job passes. It fails when:
 - an evidence test failed, was skipped, or did not run, or one of its cases did, or it
   ran a case that is not on the list. However a case was left out (a `-k` option,
   pytest settings, a hook), it counts as not run;
+- other code ran under an evidence test's name, like a later function of the same name in
+  its file, or a test that carries a check ID ran but is not found in the code (see "For
+  developers");
 - an evidence test was deleted, renamed or changed, or a new one was added, and
   `evidence.json` was not updated to match. Any change to a file that has evidence tests
   counts, including its helpers and fixtures and the `conftest.py` files it uses, and so
@@ -79,7 +82,8 @@ cannot be merged until the job passes. It fails when:
   updated to match;
 - the evidence under a check does not match the tests;
 - an item is not in the format below, a test names a check that does not exist, or a
-  link in an item points to a file of this repository that does not exist.
+  link in an item points to a file of this repository that does not exist;
+- this folder is missing or has no items.
 
 Updating `evidence.json` and the evidence under the checks is a change to this folder,
 so a code owner sees and approves every change to the evidence. The job summary shows
@@ -100,14 +104,19 @@ In odelia-viewer (Jest), put the ID in square brackets at the end of the title:
 it('sends the identity of the result on screen [VER-042.4]', async () => {
 ```
 
-Mark each test separately, not a class or `describe` block. Evidence tests must run on
-every pull request: in this repository that means the unit tests (`tests/unit/`), not
-the integration tests, which need a running Orthanc.
+Mark each test separately, not a class or `describe` block. In Python, write the test out
+at the top level of its file or in a class there, with a name of its own: not inside an
+`if` or a loop, inherited or imported. A decorator of your own on it must use
+`functools.wraps`, or pytest sees the decorator's function instead of the test and its
+result does not count. Evidence tests must run on every pull request: in this repository
+that means the unit tests (`tests/unit/`), not the integration tests, which need a
+running Orthanc.
 
-pytest records each test's file and node ID with its result (a hook in
-`orthanc/tests/conftest.py`), and Jest each test file's full path. `check` matches the
-results to the evidence tests by these alone, so a result counts only for the test that
-produced it, never for a test of the same name in another file.
+pytest records with each result which test ran: its file and node ID, its check IDs and
+the line its code starts at (a hook in `orthanc/tests/conftest.py`). Jest records each
+test file's full path. `check` and `lock` match the results to the evidence tests by these
+alone, so a result counts only for the test that produced it, never for another test of
+the same name. After you edit a file with evidence tests, run them again before `lock`.
 
 Keep evidence tests in files of their own, like
 `orthanc/tests/unit/viewer/test_feedback_association.py`, with the helpers they need.
@@ -159,6 +168,9 @@ it holds the plan: the checks and the tests that will prove them.
 - The fingerprint covers the files that have evidence tests and their `conftest.py`
   files, not code they import from elsewhere, such as shared test utilities. Reviewers
   check changes to those as usual.
+- A pytest hook can replace what a test runs after pytest has recorded which test it is,
+  and `check` does not notice. In a `conftest.py` that evidence tests use, such a change
+  needs a code owner's approval; in a pytest plugin, only the usual review can catch it.
 - A check with no evidence yet does not hold back a release. The report counts such
   checks and shows each one as "no evidence yet".
 - The results of odelia-viewer's tests come from its own CI: a viewer version is

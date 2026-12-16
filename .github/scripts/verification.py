@@ -30,8 +30,9 @@ is one copy. Standard library only, so CI runs it with the runner's python3.
     check [--results FILE ...] [--items DIR] [--repo NAME=DIR ...] [--root DIR] [--output FILE]
         items are well formed, marked tests name existing checks and match the evidence
         list; with test results (JUnit XML or Jest JSON), every test here ran and passed.
-        A result counts for the file pytest recorded with it (orthanc/tests/conftest.py
-        makes it record each test's file and node ID) or, for Jest, the file it names
+        A pytest result counts only for the test it recorded (orthanc/tests/conftest.py
+        makes it record each test's file, node ID, check IDs and where its code starts),
+        a Jest result only for the file it names
         --output writes the verification report (with results) or plan (without), with
         any problems found, as Markdown
     lock [--results FILE ...] [--repo NAME=DIR ...]
@@ -519,9 +520,7 @@ def validate(found: Found) -> None:
         found.errors.append(f"two tests are both called {dup}; give one another name")
     known = found.checks
     if not found.items:
-        found.warnings.append("no verification items found, so check IDs are not validated; "
-                              "pass --items with the platform's verification/ folder")
-        return
+        return  # gather() reports why
     for t in found.tests:
         for c in t.checks:
             if c not in known:
@@ -540,8 +539,11 @@ def gather(items_dir: str | None, repos: list[str] | None = None) -> Found:
         if not found.items and not found.errors:
             found.errors.append(f"{items_dir or ITEMS + '/'}: no verification items in this "
                                 "folder, so the check IDs of the tests cannot be validated")
-    elif items_dir:
-        found.errors.append(f"--items {items_dir}: no such folder")
+    else:
+        found.errors.append(
+            (f"--items {items_dir}" if items_dir else f"{ITEMS}/") + ": no such folder, so the "
+            "evidence cannot be checked. In another repository, `check` needs --items with "
+            "the platform's verification/ folder.")
     load_tests(found)
     if found.items_local and found.items:
         load_other_repos(found, repos or [])
@@ -807,6 +809,9 @@ def check_links(found: Found) -> list[str]:
 class Outcome:
     status: str  # passed, failed, skipped
     detail: str = ""
+    # pytest: the check IDs of the test that ran, and the file and line its code starts at.
+    checks: list[str] = field(default_factory=list)
+    source: tuple[str, int] = ("", 0)
 
 
 class ResultsError(Exception):
@@ -823,16 +828,21 @@ def in_repo(path: str) -> str | None:
 
 
 # orthanc/tests/conftest.py makes pytest record these with each test's result, as JSON.
-JUNIT_PATH, JUNIT_NODEID = "verification_path", "verification_nodeid"
+JUNIT_RECORD = ("verification_path", "verification_nodeid", "verification_checks",
+                "verification_source")
 
 
-def json_text(value: str | None) -> str | None:
-    """A text written as JSON, or None if value is not one."""
+def junit_record(case: ET.Element) -> tuple[str, str, list[str], tuple[str, int]] | None:
+    """The test that a result is from, as recorded with it: its file, node ID and check IDs,
+    and the file and line its code starts at. None if that is not recorded."""
+    props = {p.get("name"): p.get("value") for p in case.iter("property")}
     try:
-        text = json.loads(value or "")
-    except ValueError:
+        file, nodeid, checks, (source, line) = (json.loads(props[name]) for name in JUNIT_RECORD)
+        if not all(isinstance(text, str) for text in (file, nodeid, source, *checks)):
+            return None
+        return file, nodeid, sorted(set(checks)), (in_repo(source) or source, line + 1)
+    except (KeyError, TypeError, ValueError):
         return None
-    return text if isinstance(text, str) else None
 
 
 def parse_junit(text: str) -> dict[tuple[str, str, str], list[Outcome]]:
@@ -845,11 +855,11 @@ def parse_junit(text: str) -> dict[tuple[str, str, str], list[Outcome]]:
     cases = list(ET.fromstring(text).iter("testcase"))
     recorded = 0
     for case in cases:
-        props = {p.get("name"): p.get("value") for p in case.iter("property")}
-        file, nodeid = json_text(props.get(JUNIT_PATH)), json_text(props.get(JUNIT_NODEID))
-        if file is None or nodeid is None:
+        record = junit_record(case)
+        if record is None:
             continue
         recorded += 1
+        file, nodeid, checks, source = record
         path = in_repo(file)
         # As pytest splits a node ID: the parameters, from the first "[", are the
         # name's, whatever they contain.
@@ -863,10 +873,11 @@ def parse_junit(text: str) -> dict[tuple[str, str, str], list[Outcome]]:
             o = Outcome("skipped", s.get("message", ""))
         else:
             o = Outcome("passed")
+        o.checks, o.source = checks, source
         key = (path, "::".join(parts[1:-1]), parts[-1] + bracket + params)
         out.setdefault(key, []).append(o)
     if cases and not recorded:
-        raise ResultsError("its tests do not record their files, so none of them counts as "
+        raise ResultsError("its tests do not record which test ran, so none of them counts as "
                            "evidence. The hook pytest_itemcollected in orthanc/tests/conftest.py "
                            "records them; tests elsewhere need the same hook")
     return out
@@ -916,20 +927,56 @@ class Results:
 
     def cases_run(self, t: Evidence) -> dict[str | None, list[Outcome]]:
         """A test's outcomes by case: by its parameters for a parametrized Python test
-        ("x-1" of test_a[x-1]), else under PLAIN."""
+        ("x-1" of test_a[x-1]), else under PLAIN. Outcomes of other code that ran under the
+        test's name are left out; other_code() reports them."""
         if t.kind == "jest":
             os_ = self.jest.get((t.path, t.name), [])
             return {PLAIN: os_} if os_ else {}
         classes, _, func = t.name.rpartition("::")
         found: dict[str | None, list[Outcome]] = {}
         for (path, cls, name), os_ in self.junit.items():
-            if path != t.path or cls != classes:
+            if path != t.path or cls != classes or \
+                    not (os_ := [o for o in os_ if is_result_of(t, o)]):
                 continue
             if name == func:
                 found.setdefault(PLAIN, []).extend(os_)
             elif name.startswith(func + "[") and name.endswith("]"):
                 found.setdefault(name[len(func) + 1:-1], []).extend(os_)
         return found
+
+
+def is_result_of(t: Evidence, o: Outcome) -> bool:
+    """Whether the code that ran is the listed test's. Its file and name do not say so:
+    a later function of the same name replaces a test, and pytest then runs that one."""
+    return o.source == (t.path, t.line) and o.checks == t.checks
+
+
+def other_code(found: Found, results: Results) -> dict[str, str]:
+    """Where the tests that pytest ran differ from the tests found in the code, by test:
+    other code that ran under an evidence test's name, and tests that carry check IDs but
+    that scan_python() does not find, such as one inside an `if`."""
+    tests = {t.id: t for t in found.tests if t.kind == "python" and not t.repo}
+    errors: dict[str, str] = {}
+    for (path, cls, name), outcomes in results.junit.items():
+        tid = "::".join(part for part in (path, cls, name.partition("[")[0]) if part)
+        t = tests.get(tid)
+        for o in outcomes:
+            where, ids = f"{o.source[0]}:{o.source[1]}", ", ".join(o.checks)
+            if t is None and o.checks:
+                errors[tid] = (
+                    f"pytest ran {tid} ({where}), which carries {ids}, but it is not found in the "
+                    "code as an evidence test. Write it out in its test file, at the top level or "
+                    "in a class (not inside an `if` or a loop, inherited or imported), and put the "
+                    "check IDs on the test function, not on one of its cases.")
+            elif t is not None and not is_result_of(t, o):
+                errors[tid] = (
+                    f"The evidence test {tid} is at {t.path}:{t.line} and carries "
+                    f"{', '.join(t.checks)}, but what ran under its name is at {where} and "
+                    f"carries {ids or 'no check ID'}, so that result does not count. If the file "
+                    "changed after the tests ran, run them again. Otherwise give each test a name "
+                    "of its own, put the check IDs on the test function, not on one of its cases, "
+                    "and use functools.wraps in decorators of your own.")
+    return errors
 
 
 VERDICTS = ("failed", "skipped", "not run", "passed")  # worst first
@@ -968,7 +1015,8 @@ def test_verdict(t: Evidence, results: Results) -> tuple[str, str]:
 def check_results(found: Found, results: Results) -> list[str]:
     """This repository's evidence tests that did not pass, each of their recorded cases.
     Other repositories' tests run in their own CI."""
-    errors = []
+    other = other_code(found, results)
+    errors = list(other.values())
     for t in found.tests:
         if t.repo:
             continue
@@ -985,7 +1033,7 @@ def check_results(found: Found, results: Results) -> list[str]:
                     continue  # none of the cases listed ran, only others: that says it
         v, which = test_verdict(t, results)
         which = f" ({which})" if which else ""
-        if v == "not run":
+        if v == "not run" and t.id not in other:  # else it is reported: other code ran
             errors.append(f"The evidence test {t.id} (for {checks}) did not run{which}. Evidence "
                           "tests must run on every pull request, all their cases.")
         elif v == "failed":
@@ -1244,6 +1292,8 @@ def cmd_lock(args: argparse.Namespace) -> int:
                       "with them, in odelia-viewer-platform: run lock there.")
     results, unreadable = load_results(args.results)
     errors += unreadable
+    if not errors and results is not None:
+        errors += other_code(found, results).values()
     if not errors:
         errors += record_cases(found, read_list(), results)
     report_problems(errors, found.warnings)

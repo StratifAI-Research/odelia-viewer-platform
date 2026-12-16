@@ -30,10 +30,10 @@
           ]
         },
         "VER-042.2": {
-          "text": "Feedback that is missing any of these four values, or has one empty, is rejected, and nothing is stored.",
+          "text": "Feedback that is missing any of these four values, or has one that is empty or not text, is rejected, and nothing is stored.",
           "tests": [
             "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_a_missing_identity_value_is_rejected",
-            "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_an_empty_identity_value_is_rejected"
+            "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_an_empty_or_non_text_identity_value_is_rejected"
           ]
         },
         "VER-042.3": {
@@ -56,7 +56,7 @@
       "repository": "odelia-viewer-platform",
       "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
       "test": "test_feedback_is_returned_only_for_its_own_result",
-      "line": 124,
+      "line": 129,
       "verifies": [
         "VER-042.3"
       ],
@@ -82,7 +82,7 @@
       "repository": "odelia-viewer-platform",
       "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
       "test": "test_feedback_with_a_missing_identity_value_is_rejected",
-      "line": 116,
+      "line": 121,
       "verifies": [
         "VER-042.2"
       ],
@@ -94,35 +94,51 @@
         "study_uid"
       ]
     },
-    "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_an_empty_identity_value_is_rejected": {
+    "orthanc/tests/unit/viewer/test_feedback_association.py::test_feedback_with_an_empty_or_non_text_identity_value_is_rejected": {
       "repository": "odelia-viewer-platform",
       "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
-      "test": "test_feedback_with_an_empty_identity_value_is_rejected",
-      "line": 108,
+      "test": "test_feedback_with_an_empty_or_non_text_identity_value_is_rejected",
+      "line": 113,
       "verifies": [
         "VER-042.2"
       ],
-      "fingerprint": "2c7dc026d5d5",
+      "fingerprint": "5dfb03bdfd15",
       "cases": [
         "model_name-blank",
         "model_name-empty",
+        "model_name-list",
         "model_name-null",
+        "model_name-number",
+        "model_name-object",
+        "model_name-true",
         "model_version-blank",
         "model_version-empty",
+        "model_version-list",
         "model_version-null",
+        "model_version-number",
+        "model_version-object",
+        "model_version-true",
         "result_ts-blank",
         "result_ts-empty",
+        "result_ts-list",
         "result_ts-null",
+        "result_ts-number",
+        "result_ts-object",
+        "result_ts-true",
         "study_uid-blank",
         "study_uid-empty",
-        "study_uid-null"
+        "study_uid-list",
+        "study_uid-null",
+        "study_uid-number",
+        "study_uid-object",
+        "study_uid-true"
       ]
     },
     "orthanc/tests/unit/viewer/test_feedback_association.py::test_results_without_feedback_return_none": {
       "repository": "odelia-viewer-platform",
       "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
       "test": "test_results_without_feedback_return_none",
-      "line": 157,
+      "line": 162,
       "verifies": [
         "VER-042.3"
       ],
@@ -132,7 +148,7 @@
       "repository": "odelia-viewer-platform",
       "path": "orthanc/tests/unit/viewer/test_feedback_association.py",
       "test": "test_the_service_returns_feedback_only_for_its_own_result",
-      "line": 143,
+      "line": 148,
       "verifies": [
         "VER-042.3"
       ],
@@ -146,9 +162,9 @@
     }
   },
   "files": {
-    "orthanc/tests/conftest.py": "93bcac9a8487",
+    "orthanc/tests/conftest.py": "b77c714499f0",
     "orthanc/tests/unit/conftest.py": "5d46855c4f14",
     "orthanc/tests/unit/viewer/conftest.py": "09d844c8f32b",
-    "orthanc/tests/unit/viewer/test_feedback_association.py": "d256b4de251c"
+    "orthanc/tests/unit/viewer/test_feedback_association.py": "237d568a0858"
   }
 }

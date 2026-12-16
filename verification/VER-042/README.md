@@ -19,6 +19,17 @@ the viewer uses. The viewer tests switch between results that differ in one of t
 values only and show different predictions, and they let the feedback service answer
 late, after the reader has moved on to another result.
 
+**Assumption: no two runs have the same result time.** If two runs of the same model
+version on the same study had the same result time, they would count as one result and
+share their feedback. No test covers that case. The result time is when the platform
+created the result, to the millisecond (InstanceCreationDate and InstanceCreationTime),
+so two runs would have to create their results in the same millisecond. A result that
+does not carry its creation time is less certain: the viewer then uses the time of its
+series, content or study instead, which can be less precise or the same for several runs.
+
+A candidate for a stronger identity is the SOP Instance UID of the result's structured
+report (SR), which is new for every run. It is not stored with feedback today.
+
 ## Checks
 
 <!-- The Evidence under each check is written by `python3 .github/scripts/verification.py lock`. -->
@@ -34,13 +45,13 @@ version and result time of its AI result, exactly as sent.
 
 ### VER-042.2
 
-Feedback that is missing any of these four values, or has one empty, is rejected, and
-nothing is stored.
+Feedback that is missing any of these four values, or has one that is empty or not text,
+is rejected, and nothing is stored.
 
 **Evidence:**
 
-- [test_feedback_with_an_empty_identity_value_is_rejected](../../orthanc/tests/unit/viewer/test_feedback_association.py#L108) in `test_feedback_association.py`
-- [test_feedback_with_a_missing_identity_value_is_rejected](../../orthanc/tests/unit/viewer/test_feedback_association.py#L116) in `test_feedback_association.py`
+- [test_feedback_with_an_empty_or_non_text_identity_value_is_rejected](../../orthanc/tests/unit/viewer/test_feedback_association.py#L113) in `test_feedback_association.py`
+- [test_feedback_with_a_missing_identity_value_is_rejected](../../orthanc/tests/unit/viewer/test_feedback_association.py#L121) in `test_feedback_association.py`
 
 ### VER-042.3
 
@@ -49,9 +60,9 @@ study, model, model version or processing run.
 
 **Evidence:**
 
-- [test_feedback_is_returned_only_for_its_own_result](../../orthanc/tests/unit/viewer/test_feedback_association.py#L124) in `test_feedback_association.py`
-- [test_the_service_returns_feedback_only_for_its_own_result](../../orthanc/tests/unit/viewer/test_feedback_association.py#L143) in `test_feedback_association.py`
-- [test_results_without_feedback_return_none](../../orthanc/tests/unit/viewer/test_feedback_association.py#L157) in `test_feedback_association.py`
+- [test_feedback_is_returned_only_for_its_own_result](../../orthanc/tests/unit/viewer/test_feedback_association.py#L129) in `test_feedback_association.py`
+- [test_the_service_returns_feedback_only_for_its_own_result](../../orthanc/tests/unit/viewer/test_feedback_association.py#L148) in `test_feedback_association.py`
+- [test_results_without_feedback_return_none](../../orthanc/tests/unit/viewer/test_feedback_association.py#L162) in `test_feedback_association.py`
 
 ### VER-042.4
 

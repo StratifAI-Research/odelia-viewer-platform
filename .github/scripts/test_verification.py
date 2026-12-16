@@ -91,11 +91,16 @@ describe('panel', () => {
 RESULTS_ROOT: list[Path] = []  # the repository of the test that is running, for junit()
 
 
-def junit(cases: list[tuple[str, str, str]]) -> str:
+# What ran under a test's name, when not the evidence test there: its check IDs and line.
+Ran = tuple[list[str], int]
+
+
+def junit(cases: list[tuple[str, str, str]], ran: dict[str, Ran] | None = None) -> str:
     """cases: (test, name, status) with status passed/failed/skipped. test is either the
     classname pytest writes when it runs in orthanc/ (tests.test_x.TestGroup) or a file
     of the repository with its classes (tests/test_x.py::TestGroup). Each result records
-    its file and node ID as JSON, as orthanc/tests/conftest.py makes pytest do."""
+    as JSON which test ran, as orthanc/tests/conftest.py makes pytest do: the evidence
+    test of that name in the file, or with ran, by name, another one."""
     body = ""
     for test, name, status in cases:
         if "/" in test:
@@ -104,10 +109,20 @@ def junit(cases: list[tuple[str, str, str]]) -> str:
             parts = test.split(".")
             k = next((i for i, part in enumerate(parts) if part[:1].isupper()), len(parts))
             file, classes = "orthanc/" + "/".join(parts[:k]) + ".py", parts[k:]
-        nodeid = "::".join([file.removeprefix("orthanc/"), *classes, name])
-        props = (f'<properties><property name="verification_path" '
-                 f'value={quoteattr(json.dumps(str(RESULTS_ROOT[-1] / file)))}/><property '
-                 f'name="verification_nodeid" value={quoteattr(json.dumps(nodeid))}/></properties>')
+        path = RESULTS_ROOT[-1] / file
+        tests = v.scan_python(file, path.read_text())[0] if path.is_file() else []
+        test_name = "::".join([*classes, name.partition("[")[0]])
+        checks, line = (ran or {}).get(name) or next(
+            ((t.checks, t.line) for t in tests if t.name == test_name), ([], 1))
+        record = {
+            "verification_path": str(path),
+            "verification_nodeid": "::".join([file.removeprefix("orthanc/"), *classes, name]),
+            "verification_checks": checks,
+            "verification_source": [str(path), line - 1],  # pytest counts lines from 0
+        }
+        props = "<properties>" + "".join(
+            f"<property name={quoteattr(key)} value={quoteattr(json.dumps(value))}/>"
+            for key, value in record.items()) + "</properties>"
         inner = {"passed": "", "failed": "<failure message='x'/>",
                  "skipped": "<skipped message='no GPU'/>"}[status]
         body += f'<testcase classname={quoteattr(test)} name={quoteattr(name)}>{props}{inner}</testcase>'
@@ -623,17 +638,19 @@ class ResultsOfFiles(Repo):
         self.assertEqual(code, 1)
         self.assertIn("test_c/TestCase_test.py::test_m (for VER-007.2) did not run", out)
 
-    def test_results_that_do_not_record_their_files(self) -> None:
+    def test_results_that_do_not_record_which_test_ran(self) -> None:
         self.lock()
         bare = "".join(f'<testcase classname="{c}" name="{n}"/>' for c, n, _ in ALL_PASS)
         # Recorded, but not as JSON: as an older hook did, open to pytest's rewriting.
         raw = junit(ALL_PASS).replace("value='\"", "value='").replace("\"'/>", "'/>")
         self.assertIn("value='/", raw)
-        for text in (f"<testsuites><testsuite>{bare}</testsuite></testsuites>", raw):
+        # The file and node ID only, not which code ran.
+        partly = junit(ALL_PASS).replace("verification_source", "other")
+        for text in (f"<testsuites><testsuite>{bare}</testsuite></testsuites>", raw, partly):
             results = self.write("results.xml", text)
             code, out = self.run_cmd("check", "--results", str(results))
             self.assertEqual(code, 1)
-            self.assertIn("results.xml: its tests do not record their files, so none of them "
+            self.assertIn("results.xml: its tests do not record which test ran, so none of them "
                           "counts as evidence", out)
 
     def test_a_jest_result_of_another_checkout(self) -> None:
@@ -672,7 +689,102 @@ class ResultsOfFiles(Repo):
             self.assertIn("**The check failed:**", report.read_text())
 
 
+class OtherCode(Repo):
+    """A result counts only if the code that ran is the evidence test's: pytest runs the
+    last function of a name, and tests that the script does not find."""
+
+    def line(self, text: str) -> int:
+        """The line of the last occurrence of a text in the test file."""
+        lines = self.read("orthanc/tests/test_x.py").splitlines()
+        return max(n for n, ln in enumerate(lines, 1) if text in ln)
+
+    def append(self, text: str) -> None:
+        self.write("orthanc/tests/test_x.py", PY_TEST + "\n\n" + text)
+
+    def assert_refused(self, results: str, *messages: str) -> None:
+        """Neither lock nor check accepts the results, and lock writes nothing."""
+        before = self.read("verification/evidence.json")
+        file = str(self.write("results.xml", results))
+        for command in ("lock", "check"):
+            code, out = self.run_cmd(command, "--results", file)
+            self.assertEqual(code, 1, command)
+            for message in messages:
+                self.assertIn(message, out)
+        self.assertEqual(self.read("verification/evidence.json"), before)
+
+    def test_a_later_function_of_the_same_name(self) -> None:
+        self.lock()
+        self.append("def test_first():\n    pass\n")
+        line = self.line("def test_first")
+        self.assert_refused(
+            junit(ALL_PASS, {"test_first": ([], line)}),
+            "test_x.py::test_first is at orthanc/tests/test_x.py:4 and carries VER-007.1, but "
+            f"what ran under its name is at orthanc/tests/test_x.py:{line} and carries no check ID")
+        # Reported once, and not also as a test that did not run. The report agrees.
+        code, out = self.run_cmd("check", "--results", str(self.root / "results.xml"))
+        self.assertNotIn("did not run", out)
+        self.assertIn("test_x.py::test_first` (not run)",
+                      self.report("--results", str(self.root / "results.xml")))
+
+    def test_a_later_function_with_the_same_name_and_check_id(self) -> None:
+        self.lock()
+        self.append('if True:\n    @pytest.mark.verifies("VER-007.1")\n    def test_first():\n'
+                    "        pass\n")
+        line = self.line("pytest.mark.verifies")
+        self.assert_refused(junit(ALL_PASS, {"test_first": (["VER-007.1"], line)}),
+                            f"is at orthanc/tests/test_x.py:{line} and carries VER-007.1, so")
+
+    def test_a_test_with_a_check_id_that_is_not_found(self) -> None:
+        self.lock()
+        self.append('if True:\n    @pytest.mark.verifies("VER-007.2")\n    def test_in_if():\n'
+                    "        pass\n")
+        self.assert_refused(
+            junit([*ALL_PASS, ("tests.test_x", "test_in_if", "passed")],
+                  {"test_in_if": (["VER-007.2"], self.line("pytest.mark.verifies"))}),
+            "pytest ran orthanc/tests/test_x.py::test_in_if", "which carries VER-007.2, but it is "
+            "not found in the code")
+
+    def test_a_check_id_on_one_case(self) -> None:
+        self.lock()
+        self.edit("orthanc/tests/test_x.py", "[1, 2]",
+                  '[1, pytest.param(2, marks=pytest.mark.verifies("VER-007.3"))]')
+        ids = ["VER-007.1", "VER-007.2", "VER-007.3"]
+        self.assert_refused(junit(ALL_PASS, {"test_both[2]": (ids, 9)}),
+                            "carries VER-007.1, VER-007.2, VER-007.3, so", "not on one of its cases")
+
+    def test_a_decorator_without_functools_wraps(self) -> None:
+        # pytest then sees the decorator's inner function, not the test: refused, saying why.
+        self.lock()
+        self.edit("orthanc/tests/test_x.py", "import pytest\n", "import pytest\n\n\n"
+                  "def deco(f):\n    def inner():\n        f()\n    return inner\n")
+        self.edit("orthanc/tests/test_x.py", "def test_first", "@deco\ndef test_first")
+        self.assert_refused(junit(ALL_PASS, {"test_first": (["VER-007.1"], self.line("def inner"))}),
+                            "use functools.wraps in decorators of your own")
+
+    def test_results_from_before_the_file_changed(self) -> None:
+        self.lock()
+        results = junit(ALL_PASS)
+        self.edit("orthanc/tests/test_x.py", "import pytest\n", "import os\nimport pytest\n")
+        self.assert_refused(results, "If the file changed after the tests ran, run them again.")
+        self.lock()  # with new results
+        self.assertEqual(self.check(*ALL_PASS)[0], 0)
+
+
 class EmptyItems(Repo):
+    def test_a_missing_items_folder_is_an_error(self) -> None:
+        # Also when all tests passed: without items, nothing says which must.
+        self.lock()
+        results = str(self.write("results.xml", junit(ALL_PASS)))
+        self.assertEqual(self.run_cmd("check", "--results", results)[0], 0)
+        shutil.rmtree(self.root / "verification")
+        for argv in (["check"], ["check", "--results", results], ["lock"]):
+            code, out = self.run_cmd(*argv)
+            self.assertEqual(code, 1, argv)
+            self.assertIn("error: verification/: no such folder", out)
+        code, out = self.run_cmd("check", "--items", "elsewhere", "--results", results)
+        self.assertEqual(code, 1)
+        self.assertIn("error: --items elsewhere: no such folder", out)
+
     def test_an_items_folder_without_items_is_an_error(self) -> None:
         shutil.rmtree(self.root / "verification/VER-007")
         code, out = self.run_cmd("check")

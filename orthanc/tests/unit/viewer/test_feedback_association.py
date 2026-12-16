@@ -105,10 +105,15 @@ def test_feedback_is_stored_with_the_identity_of_its_result(routes, fb, new_out)
         assert {k: row[k] for k in IDENTITY} == RESULT
 
 
+# Values that JSON allows but that identify no result: empty ones, and others than text.
+INVALID = {"null": None, "empty": "", "blank": "   ",
+           "number": 123, "true": True, "list": ["x"], "object": {"x": "y"}}
+
+
 @pytest.mark.verifies("VER-042.2")
-@pytest.mark.parametrize("value", [None, "", "   "], ids=["null", "empty", "blank"])
+@pytest.mark.parametrize("value", INVALID.values(), ids=INVALID.keys())
 @pytest.mark.parametrize("key", IDENTITY)
-def test_feedback_with_an_empty_identity_value_is_rejected(routes, fb, new_out, key, value):
+def test_feedback_with_an_empty_or_non_text_identity_value_is_rejected(routes, fb, new_out, key, value):
     assert submit(routes, new_out, feedback(**{key: value})) == 400
     assert stored(fb) == []
 
@@ -165,7 +170,7 @@ def test_results_without_feedback_return_none(routes, new_out):
 MISSING = object()
 
 
-@pytest.mark.parametrize("value", [MISSING, None, "", "   "], ids=["missing", "null", "empty", "blank"])
+@pytest.mark.parametrize("value", [MISSING, *INVALID.values()], ids=["missing", *INVALID.keys()])
 @pytest.mark.parametrize("key", IDENTITY)
 def test_registering_a_result_needs_its_full_identity(routes, fb, new_out, key, value):
     payload = {k: v for k, v in RESULT.items() if k != key}

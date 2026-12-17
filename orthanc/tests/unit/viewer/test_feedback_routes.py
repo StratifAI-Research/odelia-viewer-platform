@@ -168,6 +168,24 @@ def test_register_result_invalid_json_returns_400(out, fb_routes):
     assert out.status == 400
 
 
+# A body that is JSON but not an object: an array that holds every field name, a string
+# that contains them, a number, null.
+NOT_AN_OBJECT = [
+    list(_valid_submit()),
+    " ".join(_valid_submit()),
+    5,
+    None,
+]
+
+
+@pytest.mark.parametrize("body", NOT_AN_OBJECT, ids=["array", "string", "number", "null"])
+@pytest.mark.parametrize("endpoint", ["FeedbackSubmit", "FeedbackRegisterResult"])
+def test_a_body_that_is_not_a_json_object_returns_400(out, fb_routes, endpoint, body):
+    getattr(fb_routes, endpoint)(out, "/feedback/x", method="POST", body=json.dumps(body))
+    assert out.status == 400
+    assert "must be a JSON object" in out.body
+
+
 # ---------------------------------------------------------------------------
 # FeedbackRead (GET /feedback)
 # ---------------------------------------------------------------------------

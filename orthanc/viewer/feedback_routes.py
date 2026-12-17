@@ -28,12 +28,27 @@ def _bad_request(output: Any, message: str) -> None:
     output.SendHttpStatus(400, message)
 
 
+# The four values that identify the AI result feedback belongs to (FR-DM-008, VER-042).
+RESULT_IDENTITY = ("study_uid", "model_name", "model_version", "result_ts")
+
+
+def _validate_result_identity(p: dict[str, Any]) -> str:
+    if not isinstance(p, dict):
+        return "The body must be a JSON object"
+    missing = [k for k in RESULT_IDENTITY if k not in p]
+    if missing:
+        return f"Missing fields: {', '.join(missing)}"
+    empty = [k for k in RESULT_IDENTITY if not isinstance(p[k], str) or not p[k].strip()]
+    if empty:
+        return f"Fields must be non-empty text: {', '.join(empty)}"
+    return ""
+
+
 def _validate_submit_payload(p: dict[str, Any]) -> str:
+    if not isinstance(p, dict):
+        return "The body must be a JSON object"
     required = [
-        "study_uid",
-        "model_name",
-        "model_version",
-        "result_ts",
+        *RESULT_IDENTITY,
         "user_id",
         "verdict_L",
         "verdict_R",
@@ -41,6 +56,9 @@ def _validate_submit_payload(p: dict[str, Any]) -> str:
     missing = [k for k in required if k not in p]
     if missing:
         return f"Missing fields: {', '.join(missing)}"
+    err = _validate_result_identity(p)
+    if err:
+        return err
     try:
         v_left = int(p["verdict_L"])
         v_right = int(p["verdict_R"])
@@ -125,9 +143,9 @@ def FeedbackRegisterResult(output: Any, uri: str, **request: Any) -> None:
     except Exception as e:
         _bad_request(output, f"Invalid JSON body: {e!s}")
         return
-    required = ["study_uid", "model_name", "model_version", "result_ts"]
-    if not all(k in p for k in required):
-        _bad_request(output, f"Missing fields: {', '.join([k for k in required if k not in p])}")
+    err = _validate_result_identity(p)
+    if err:
+        _bad_request(output, err)
         return
     try:
         res = feedback_db.register_result(

@@ -6,6 +6,7 @@ Tests anywhere else that do not carry an explicit marker -> collection error.
 
 Rationale: orphan tests would silently skip under `-m unit`, hiding regressions.
 """
+import json
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,24 @@ def mri_sample_dir() -> Path:
 def mri_sample_file(mri_sample_dir: Path) -> Path:
     """A single representative .dcm from the MRI sample series."""
     return sorted(mri_sample_dir.glob("*.dcm"))[0]
+
+
+def pytest_itemcollected(item):
+    """Record which test each result is from in the JUnit XML (as testcase properties): its
+    file and node ID, the check IDs it carries, and the file and line (from 0) its code
+    starts at. .github/scripts/verification.py matches the evidence tests of verification/
+    to their results by these alone, so a result counts only for the test that produced
+    it, not for another function of the same name that replaced it in the file.
+    Written as JSON in ASCII, which pytest's XML writer leaves as it is: it rewrites some
+    other characters, an emoji into the text #x1F600 for example."""
+    source, line, _ = item.reportinfo()
+    record = {
+        "verification_path": str(item.path),
+        "verification_nodeid": item.nodeid,
+        "verification_checks": [str(c) for m in item.iter_markers("verifies") for c in m.args],
+        "verification_source": [str(source), line],
+    }
+    item.user_properties.extend((name, json.dumps(value)) for name, value in record.items())
 
 
 def pytest_collection_modifyitems(config, items):

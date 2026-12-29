@@ -97,7 +97,7 @@ patch.
 | --- | --- |
 | Pull request | Builds the images; checks the version bump (see below). Uploads nothing. |
 | Merge to `main` | Builds the images to catch breakage. Uploads nothing. |
-| Merge that changes the version | Builds the images, uploads them as `sha-<commit>` and runs the unit tests. If every verification evidence test passed, tags those same images `X.Y.Z` and `latest` and creates the `vX.Y.Z` git tag and the GitHub Release. Its text is the version's changelog section; the verification report ([`verification/`](../verification/README.md)) is attached to it. |
+| Merge that changes the version | Builds the images, uploads them as `sha-<commit>` and runs the unit and verification tests. If every verification evidence test passed, tags those same images `X.Y.Z` and `latest` and creates the `vX.Y.Z` git tag and the GitHub Release. Its text is the version's changelog section; the verification report ([`verification/`](../verification/README.md)) is attached to it. |
 
 Only releases reach Docker Hub, because sites only run releases. There, `sha-<commit>`
 and `X.Y.Z` never change, and `latest` always means the newest release. To try

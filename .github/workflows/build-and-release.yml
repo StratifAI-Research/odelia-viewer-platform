@@ -322,9 +322,9 @@ jobs:
           # change lands, since the six matrix jobs run in parallel this run.
           cache-to: ${{ matrix.cache_to }}
 
-  # The verification report of a release (verification/README.md): the unit tests run
-  # on the release commit, every evidence test must pass, and the report is attached to
-  # the GitHub Release. If the evidence fails, the images stay untagged (sha-<commit>
+  # Run the unit and verification tests on the release commit (verification/README.md).
+  # Every evidence test must pass. Attach the report to the GitHub Release.
+  # If the evidence fails, the images stay untagged (sha-<commit>
   # only) and there is no git tag and no GitHub Release. No secrets here.
   verification:
     needs: version

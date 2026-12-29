@@ -12,6 +12,52 @@
     }
   },
   "items": {
+    "VER-001": {
+      "title": "Supported imaging import",
+      "source": "verification/VER-001/README.md",
+      "requirements": [
+        "FR-IHV-001",
+        "IR-IMG-001",
+        "IR-IMG-002",
+        "IR-IMG-003"
+      ],
+      "hazards": [
+        "HAZ-004"
+      ],
+      "acceptance_criterion": "Supported imaging inputs are successfully received and unsupported configurations are not treated as valid.",
+      "checks": {
+        "VER-001.1": {
+          "text": "Orthanc accepts a two-slice MR series over each route and encoding in the table. Both original SOP Instance UIDs are indexed under the submitted study and series. Retrieval preserves the patient ID, study, series, SOP class, modality and pixels of each instance.",
+          "tests": [
+            "orthanc/tests/verification/test_imaging_import.py::test_mr_series_can_be_imported_and_retrieved"
+          ]
+        },
+        "VER-001.2": {
+          "text": "Sending a PNG as DICOM via STOW-RS or the Orthanc upload endpoint returns HTTP 400 and leaves the stored instance IDs unchanged.",
+          "tests": [
+            "orthanc/tests/verification/test_imaging_import.py::test_png_sent_as_dicom_is_rejected_without_storage"
+          ]
+        },
+        "VER-001.3": {
+          "text": "When a sender proposes only an unknown transfer syntax for MR Image Storage, Orthanc refuses that storage context while accepting DICOM verification on the same connection.",
+          "tests": [
+            "orthanc/tests/verification/test_imaging_import.py::test_unrecognized_transfer_syntax_is_not_negotiated"
+          ]
+        },
+        "VER-001.4": {
+          "text": "In a mixed upload, the viewer sends both complete MR files, including one without a filename extension. It skips a NIfTI file renamed to .dcm, a DICOM directory index and a ZIP archive, and reports an empty file as failed. None of these four files reaches storage.",
+          "tests": []
+        },
+        "VER-001.5": {
+          "text": "If a STOW-RS response reports that the SOP class or transfer syntax is unsupported, the viewer reports that file as failed and identifies the reason even when the HTTP request completes successfully.",
+          "tests": []
+        },
+        "VER-001.6": {
+          "text": "For each configured storage location and authorised imaging repository, the released viewer imports the supported breast MRI studies defined by the approved interface specification and excludes unsupported inputs from normal review.",
+          "tests": []
+        }
+      }
+    },
     "VER-042": {
       "title": "Feedback-to-output association",
       "source": "verification/VER-042/README.md",
@@ -159,12 +205,55 @@
         "another processing run",
         "another study"
       ]
+    },
+    "orthanc/tests/verification/test_imaging_import.py::test_mr_series_can_be_imported_and_retrieved": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/verification/test_imaging_import.py",
+      "test": "test_mr_series_can_be_imported_and_retrieved",
+      "line": 136,
+      "verifies": [
+        "VER-001.1"
+      ],
+      "fingerprint": "852cd5e97362",
+      "cases": [
+        "explicit-c-store",
+        "explicit-instances",
+        "explicit-stow-rs",
+        "implicit-c-store",
+        "implicit-instances",
+        "implicit-stow-rs"
+      ]
+    },
+    "orthanc/tests/verification/test_imaging_import.py::test_png_sent_as_dicom_is_rejected_without_storage": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/verification/test_imaging_import.py",
+      "test": "test_png_sent_as_dicom_is_rejected_without_storage",
+      "line": 188,
+      "verifies": [
+        "VER-001.2"
+      ],
+      "fingerprint": "e85bdc206523",
+      "cases": [
+        "instances",
+        "stow-rs"
+      ]
+    },
+    "orthanc/tests/verification/test_imaging_import.py::test_unrecognized_transfer_syntax_is_not_negotiated": {
+      "repository": "odelia-viewer-platform",
+      "path": "orthanc/tests/verification/test_imaging_import.py",
+      "test": "test_unrecognized_transfer_syntax_is_not_negotiated",
+      "line": 200,
+      "verifies": [
+        "VER-001.3"
+      ],
+      "fingerprint": "7b62c41eef03"
     }
   },
   "files": {
     "orthanc/tests/conftest.py": "b77c714499f0",
     "orthanc/tests/unit/conftest.py": "5d46855c4f14",
     "orthanc/tests/unit/viewer/conftest.py": "09d844c8f32b",
-    "orthanc/tests/unit/viewer/test_feedback_association.py": "237d568a0858"
+    "orthanc/tests/unit/viewer/test_feedback_association.py": "237d568a0858",
+    "orthanc/tests/verification/test_imaging_import.py": "c711b67f1204"
   }
 }

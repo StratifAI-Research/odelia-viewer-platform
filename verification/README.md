@@ -108,9 +108,11 @@ Mark each test separately, not a class or `describe` block. In Python, write the
 at the top level of its file or in a class there, with a name of its own: not inside an
 `if` or a loop, inherited or imported. A decorator of your own on it must use
 `functools.wraps`, or pytest sees the decorator's function instead of the test and its
-result does not count. Evidence tests must run on every pull request: in this repository
-that means the unit tests (`tests/unit/`), not the integration tests, which need a
-running Orthanc.
+result does not count. Every pull request runs the unit tests and all evidence tests
+with `-m 'unit or verifies'`. Integration tests in `tests/verification/` start their
+own disposable services. [VER-001](VER-001/README.md) needs Docker or Podman
+to build and run the viewer's Orthanc locally. Tests in `tests/integration/` that
+depend on an existing deployment stay outside this run.
 
 pytest records with each result which test ran: its file and node ID, its check IDs and
 the line its code starts at (a hook in `orthanc/tests/conftest.py`). Jest records each
@@ -126,7 +128,7 @@ better kept elsewhere.
 **Then update the list** and commit it with your change:
 
 ```sh
-cd orthanc && pytest tests -m unit --junitxml=outputs/pytest.xml && cd ..
+cd orthanc && pytest tests -m 'unit or verifies' --junitxml=outputs/pytest.xml && cd ..
 python3 .github/scripts/verification.py lock --results orthanc/outputs/pytest.xml
 ```
 
@@ -154,7 +156,7 @@ under each check. An item can be merged before its tests exist; its checks then 
 **See the report** for your branch:
 
 ```sh
-cd orthanc && pytest tests -m unit --junitxml=outputs/pytest.xml && cd ..
+cd orthanc && pytest tests -m 'unit or verifies' --junitxml=outputs/pytest.xml && cd ..
 python3 .github/scripts/verification.py check --results orthanc/outputs/pytest.xml --output report.md
 ```
 

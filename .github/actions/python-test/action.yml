@@ -12,7 +12,7 @@ inputs:
     default: '7.10.6'
   test-marker:
     description: 'pytest -m expression'
-    default: 'unit'
+    default: 'unit or verifies'
   cov-fail-under:
     description: 'Minimum coverage % to pass'
     default: '50'
